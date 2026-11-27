@@ -65,6 +65,7 @@ void onUnknownSender(const esp_now_recv_info_t* info, const uint8_t* data, int l
 
 BroadcastPeer broadcast;
 uint32_t      group = 0;                             // vores gruppe (hash af MQTT_USER)
+bool          anchorsChanged = true;                 // ankerlisten skal sendes til MQTT (web-kortet)
 
 // ---------- Enheder vi kender lige nu ----------
 const int MAX_TRACKED = 64;
@@ -217,6 +218,7 @@ void forgetAnchor(Anchor& a) {
     delete a.peer;
   }
   memset(&a, 0, sizeof(Anchor));
+  anchorsChanged = true;
 }
 
 void registerAnchor(const uint8_t* mac, const AnchorHello& hello) {
@@ -260,6 +262,7 @@ void registerAnchor(const uint8_t* mac, const AnchorHello& hello) {
 
   if (isNew || moved) {
     Serial.printf("Anchor A%d at (%.2f, %.2f) %s\n", a->id, a->pos.x, a->pos.y, isNew ? "joined" : "updated");
+    anchorsChanged = true;
     if (!ownPos && a->id > ringSize)
       Serial.printf("Warning: A%d is higher than the number of anchors (%d). Type: anchors %d\n",
                     a->id, ringSize, a->id);
@@ -282,6 +285,7 @@ void applyLayout() {
     if (!a.used || a.ownPos) continue;
     a.pos = ringPosition(a.id, ringSize, spacing);
   }
+  anchorsChanged = true;
 }
 
 // ---------- Netværk ----------
@@ -289,15 +293,45 @@ WiFiClientSecure net;
 PubSubClient     mqtt(net);
 String           topicPosition;                      // elever/<bruger>/position
 String           topicRaw;                           // elever/<bruger>/rssi
+String           topicAnchors;                       // elever/<bruger>/anchors
 unsigned long    lastMqttTry = 0;
 
 void connectMqtt() {
   if (mqtt.connected() || millis() - lastMqttTry < 5000) return;
   lastMqttTry = millis();
   String clientId = String(MQTT_USER) + "-gateway";
-  if (mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) Serial.println("MQTT connected");
-  else                                                          Serial.printf("MQTT error %d\n", mqtt.state());
+  if (mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) {
+    Serial.println("MQTT connected");
+    anchorsChanged = true;                           // send ankerlisten igen efter genforbindelse
+  }
+  else Serial.printf("MQTT error %d\n", mqtt.state());
   digitalWrite(LED_PIN, mqtt.connected());           // LED tændt = klar
+}
+
+// Opstillingen som retained besked, så web-kortet selv kender ankrene og arealet.
+// Samme indhold som "list": alle pladser i ringen (også manglende) og ankre med højere nummer.
+// Fx {"count":4,"spacing":2.00,"anchors":[{"id":1,"x":0.00,"y":0.00,"online":true,"own":false},...]}
+void addAnchorJson(String& json, bool& first, int id, Point p, bool online, bool own) {
+  if (!first) json += ",";
+  first = false;
+  json += String("{\"id\":") + id + ",\"x\":" + String(p.x, 2) + ",\"y\":" + String(p.y, 2)
+        + ",\"online\":" + (online ? "true" : "false") + ",\"own\":" + (own ? "true" : "false") + "}";
+}
+
+void publishAnchors() {
+  if (!anchorsChanged || !mqtt.connected()) return;
+  String json = String("{\"count\":") + ringSize + ",\"spacing\":" + String(spacing, 2) + ",\"anchors\":[";
+  bool first = true;
+  for (int id = 1; id <= ringSize; id++) {
+    Anchor* found = nullptr;
+    for (Anchor& a : anchors) if (a.used && a.id == id) found = &a;
+    if (found) addAnchorJson(json, first, id, found->pos, true, found->ownPos);
+    else       addAnchorJson(json, first, id, ringPosition(id, ringSize, spacing), false, false);
+  }
+  for (Anchor& a : anchors)
+    if (a.used && a.id > ringSize) addAnchorJson(json, first, a.id, a.pos, true, a.ownPos);
+  json += "]}";
+  if (mqtt.publish(topicAnchors.c_str(), json.c_str(), true)) anchorsChanged = false;
 }
 
 String idToHex(const uint8_t* id) {
@@ -698,8 +732,10 @@ void setup() {
 
   net.setCACert(CA_CERT);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setBufferSize(2560);                          // plads til ankerlisten (op til MAX_ANCHORS)
   topicPosition = String("elever/") + MQTT_USER + "/position";
   topicRaw      = String("elever/") + MQTT_USER + "/rssi";
+  topicAnchors  = String("elever/") + MQTT_USER + "/anchors";
   connectMqtt();
 
   if (!ESP_NOW.begin(ESPNOW_PMK) || !broadcast.begin()) {
@@ -714,6 +750,7 @@ void setup() {
 void loop() {
   connectMqtt();
   mqtt.loop();
+  publishAnchors();
 
   Packet p;
   while (xQueueReceive(inbox, &p, 0) == pdTRUE) handle(p);

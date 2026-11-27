@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IndoorPos – kort og heatmap</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='%23257de0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>IndoorPos</h1>
+      <span class="subtitle" id="subtitle">Positioner fra gatewayen</span>
+    </div>
+    <div class="status" id="status" role="status">
+      <span class="status-icon" aria-hidden="true">●</span>
+      <span class="status-text">Forbinder…</span>
+    </div>
+    <button class="ghost" id="themeBtn" type="button" title="Skift lyst/mørkt tema">Tema: auto</button>
+  </header>
+
+  <!-- Filtre: én række over alt indhold -->
+  <nav class="filters" aria-label="Filtre">
+    <div class="segmented" id="rangeButtons" role="group" aria-label="Periode">
+      <button type="button" data-range="5m">Live 5 min</button>
+      <button type="button" data-range="15m">15 min</button>
+      <button type="button" data-range="1h">1 time</button>
+      <button type="button" data-range="today">I dag</button>
+      <button type="button" data-range="all">Alt</button>
+      <button type="button" data-range="custom">Vælg…</button>
+    </div>
+    <div class="custom-range" id="customRange" hidden>
+      <label>Fra <input type="datetime-local" id="fromInput" step="60"></label>
+      <label>Til <input type="datetime-local" id="toInput" step="60"></label>
+    </div>
+    <div class="segmented" id="viewButtons" role="group" aria-label="Visning">
+      <button type="button" data-view="trails">Ruter</button>
+      <button type="button" data-view="heat">Heatmap</button>
+      <button type="button" data-view="both">Begge</button>
+    </div>
+    <label class="select">Udglatning
+      <select id="smoothSelect">
+        <option value="1">Ingen</option>
+        <option value="3">Let (3 punkter)</option>
+        <option value="7">Kraftig (7 punkter)</option>
+      </select>
+    </label>
+    <button type="button" class="ghost" id="tableBtn" aria-pressed="false">Vis tabel</button>
+  </nav>
+
+  <main class="layout">
+    <section class="card map-card">
+      <div class="card-head">
+        <div>
+          <h2 id="mapTitle">Kort</h2>
+          <p class="card-sub" id="mapSub">Ankre og areal hentes fra gatewayen</p>
+        </div>
+        <div class="heat-legend" id="heatLegend" hidden>
+          <span class="legend-label">Tid i cellen</span>
+          <span class="legend-min">0</span>
+          <span class="legend-ramp" id="legendRamp"></span>
+          <span class="legend-max" id="legendMax">–</span>
+        </div>
+      </div>
+      <div class="map-wrap" id="mapWrap">
+        <canvas id="map" aria-label="Kort over opstillingen med enhedernes positioner"></canvas>
+        <div class="empty" id="mapEmpty" hidden>Ingen positioner i perioden endnu</div>
+      </div>
+
+      <div class="timeline">
+        <div class="timeline-head">
+          <span class="timeline-title">Aktivitet (positioner pr. interval)</span>
+          <span class="timeline-time" id="playheadLabel">–</span>
+        </div>
+        <canvas id="timeline" aria-label="Aktivitet over tid. Klik eller træk for at vælge et tidspunkt"></canvas>
+        <div class="player">
+          <button type="button" id="playBtn" class="primary">▶ Afspil</button>
+          <label class="select">Hastighed
+            <select id="speedSelect">
+              <option value="10">10×</option>
+              <option value="60" selected>60×</option>
+              <option value="300">300×</option>
+              <option value="1200">1200×</option>
+            </select>
+          </label>
+          <button type="button" id="liveBtn" class="ghost">Gå til nu</button>
+          <span class="hint">Klik eller træk i tidslinjen for at se et bestemt tidspunkt</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="tiles">
+        <div class="tile"><span class="tile-label">Aktive nu</span><span class="tile-value" id="statActive">0</span></div>
+        <div class="tile"><span class="tile-label">Positioner i perioden</span><span class="tile-value" id="statCount">0</span></div>
+        <div class="tile"><span class="tile-label">Areal</span><span class="tile-value" id="statArea">–</span></div>
+        <div class="tile"><span class="tile-label">Ankre online</span><span class="tile-value" id="statAnchors">–</span></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Enheder</h2>
+          <div class="mini-actions">
+            <button type="button" class="link" id="showAll">Vis alle</button>
+            <button type="button" class="link" id="hideAll">Skjul alle</button>
+          </div>
+        </div>
+        <p class="card-sub">Hold musen over en enhed for at fremhæve den. Dobbeltklik på navnet for at omdøbe.</p>
+        <ul class="devices" id="deviceList"></ul>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Opstilling</h2></div>
+        <p class="card-sub" id="layoutSource">–</p>
+        <ul class="anchors" id="anchorList"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card table-card" id="tableCard" hidden>
+    <div class="card-head">
+      <h2>Positioner i perioden</h2>
+      <p class="card-sub" id="tableSub"></p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tid</th><th>Enhed</th><th class="num">x (m)</th><th class="num">y (m)</th><th class="num">Ankre</th></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
