@@ -14,7 +14,7 @@ Virker med **2 ankre** (position på en linje) og **3 eller flere** (position i 
 | Gateway | `src/gateway/` | Finder ankrene, modtager RSSI, beregner (x, y), sender til MQTT med TLS |
 | Matematik | `lib/positioning/` | RSSI → afstand, trilateration og position på en linje. Uden Arduino, så den kan testes og genbruges |
 | Beskeder | `include/protocol.h` | Hello fra gateway, hello fra anker, måling |
-| Web | `web/` | Lokalt kort med ruter, heatmap og tidslinje. Se [web/README.md](web/README.md) |
+| Web | `web/` | Lokalt kort med ruter, heatmap og tidslinje for en valgfri gruppe. Henter fra brokerens log og MQTT. Se [web/README.md](web/README.md) |
 
 **Dataflow:** mobil → (wi-fi-pakke) → anker → (ESP-NOW) → gateway → (MQTT, TLS) → wilsons.local → database.
 

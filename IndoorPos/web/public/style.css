@@ -58,6 +58,8 @@ button, select, input { font: inherit; color: inherit; }
 .top { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
 .brand { display: flex; align-items: baseline; gap: 12px; margin-right: auto; }
 .subtitle { color: var(--text-secondary); }
+.topic-picker[hidden] { display: none; }
+.topic-picker select { min-width: 160px; }
 .status { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); max-width: 55ch; }
 .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status[data-state="ok"] .status-icon { color: var(--good); }
@@ -127,6 +129,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .dev-meta { color: var(--text-secondary); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
 .devices .empty-row { color: var(--text-secondary); display: block; }
+.devices { max-height: 420px; overflow-y: auto; }
+.note { margin: 8px 0 0; }
+.note:empty { display: none; }
 
 .anchors li { display: flex; justify-content: space-between; padding: 3px 0; font-variant-numeric: tabular-nums; }
 .anchors .state { color: var(--text-secondary); font-size: 12px; }

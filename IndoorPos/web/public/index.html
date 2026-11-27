@@ -13,6 +13,9 @@
       <h1>IndoorPos</h1>
       <span class="subtitle" id="subtitle">Positioner fra gatewayen</span>
     </div>
+    <label class="select topic-picker" id="topicPicker" hidden>Topic
+      <select id="topicSelect" aria-label="Topic der vises"></select>
+    </label>
     <div class="status" id="status" role="status">
       <span class="status-icon" aria-hidden="true">●</span>
       <span class="status-text">Forbinder…</span>
@@ -44,6 +47,14 @@
         <option value="1">Ingen</option>
         <option value="3">Let (3 punkter)</option>
         <option value="7">Kraftig (7 punkter)</option>
+      </select>
+    </label>
+    <label class="select" title="Enheder med færre positioner i alt er ofte støj (en mobil, der kun lige kom forbi)">Min. positioner
+      <select id="minPointsSelect">
+        <option value="1">Alle enheder</option>
+        <option value="10">10</option>
+        <option value="50">50</option>
+        <option value="200">200</option>
       </select>
     </label>
     <button type="button" class="ghost" id="tableBtn" aria-pressed="false">Vis tabel</button>
@@ -108,6 +119,7 @@
         </div>
         <p class="card-sub">Hold musen over en enhed for at fremhæve den. Dobbeltklik på navnet for at omdøbe.</p>
         <ul class="devices" id="deviceList"></ul>
+        <p class="card-sub note" id="noiseNote"></p>
       </section>
 
       <section class="card">

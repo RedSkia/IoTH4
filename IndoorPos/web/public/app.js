@@ -27,6 +27,7 @@ const state = {
   custom: saved('custom') || null,
   view: saved('view') || 'trails',
   smooth: saved('smooth') || 3,
+  minPoints: saved('minPoints') ?? 10,               // enheder med færre positioner i alt skjules (støj)
   speed: 60,
   playhead: null,                                    // null = følg slutningen af perioden (live)
   playing: false,
@@ -97,23 +98,36 @@ function lowerBound(ts) {                            // første indeks med p.ts 
 function slice(from, to) {
   return state.positions.slice(lowerBound(from), lowerBound(to + 0.001));
 }
-function registerDevice(p) {
+function registerDevice(p, live = false) {
   let d = state.devices.get(p.id);
   if (!d) {
-    d = { id: p.id, slot: state.order.length < SLOTS ? state.order.length : -1, total: 0, first: p.ts, last: p.ts };
+    d = { id: p.id, slot: -1, total: 0, first: p.ts, last: p.ts };
     state.devices.set(p.id, d);
     state.order.push(p.id);
+    if (live) {                                      // ny enhed live: første ledige farve
+      const used = new Set([...state.devices.values()].map(x => x.slot));
+      for (let s = 0; s < SLOTS; s++) if (!used.has(s)) { d.slot = s; break; }
+    }
   }
   d.total++;
   d.first = Math.min(d.first, p.ts);
   d.last  = Math.max(d.last, p.ts);
 }
+// Efter indlæsning: de 8 enheder med flest positioner får farver (de andre er ofte støj), resten er grå.
+// Farven følger enheden resten af tiden, også når filtre ændres.
+function assignSlots() {
+  [...state.devices.values()]
+    .sort((a, b) => b.total - a.total || a.first - b.first)
+    .forEach((d, i) => { d.slot = i < SLOTS ? i : -1; });
+}
+// Enheder med meget få positioner er tit støj (en mobil, der kun lige var forbi): de kan skjules samlet
+const shown = id => !state.hidden.has(id) && (state.devices.get(id)?.total ?? 0) >= state.minPoints;
 function addPosition(p) {
   const list = state.positions;
   let i = list.length;
   while (i > 0 && list[i - 1].ts > p.ts) i--;
   list.splice(i, 0, p);
-  registerDevice(p);
+  registerDevice(p, true);
 }
 
 // ---------- Periode og tidspunkt ----------
@@ -146,7 +160,7 @@ function playheadTime(range) {
 function visibleSeries(range, t) {
   const byDevice = new Map();
   for (const p of slice(range.from, t)) {
-    if (state.hidden.has(p.id)) continue;
+    if (!shown(p.id)) continue;
     if (!byDevice.has(p.id)) byDevice.set(p.id, []);
     byDevice.get(p.id).push(p);
   }
@@ -168,9 +182,52 @@ function visibleSeries(range, t) {
   return byDevice;
 }
 
+// ---------- Opstillingen, der vises ----------
+// Har gatewayen ikke meldt opstillingen, er ringen kun et gæt fra config.h. Gatewayen holder alle positioner
+// inden for rektanglet om ankrene, så positionernes yderpunkter ER arealet: passer gættet ikke, skaleres
+// ringen, så den dækker dem (samme antal ankre, anden afstand).
+let shownLayout = null;
+let extentCache = { n: -1, e: null };
+function dataExtent() {
+  const list = state.positions;
+  if (extentCache.n === list.length) return extentCache.e;
+  let e = null;
+  for (const p of list) {
+    if ((state.devices.get(p.id)?.total ?? 0) < state.minPoints) continue;   // støj tæller ikke med
+    if (!e) e = { minX: p.x, maxX: p.x, minY: p.y, maxY: p.y };
+    else { e.minX = Math.min(e.minX, p.x); e.maxX = Math.max(e.maxX, p.x); e.minY = Math.min(e.minY, p.y); e.maxY = Math.max(e.maxY, p.y); }
+  }
+  extentCache = { n: list.length, e };
+  return e;
+}
+function effectiveLayout() {
+  const L = state.layout;
+  if (!L || L.source !== 'config' || !L.anchors.length) return L;
+  const e = dataExtent();
+  if (!e) return L;
+  const b = boxOf(L.anchors);
+  const margin = 0.05;
+  if (e.minX >= b.minX - margin && e.maxX <= b.maxX + margin && e.minY >= b.minY - margin && e.maxY <= b.maxY + margin) return L;
+  const w = b.maxX - b.minX, h = b.maxY - b.minY;
+  const scale = Math.max(w ? (e.maxX - e.minX) / w : 0, h ? (e.maxY - e.minY) / h : 0);
+  if (!(scale > 0)) return L;
+  return {
+    ...L,
+    source: 'estimate',
+    spacing: L.spacing * scale,
+    anchors: L.anchors.map(a => ({ ...a, x: e.minX + (a.x - b.minX) * scale, y: e.minY + (a.y - b.minY) * scale })),
+  };
+}
+function boxOf(a) {
+  return {
+    minX: Math.min(...a.map(p => p.x)), maxX: Math.max(...a.map(p => p.x)),
+    minY: Math.min(...a.map(p => p.y)), maxY: Math.max(...a.map(p => p.y)),
+  };
+}
+
 // ---------- Kortets geometri ----------
 function anchorBox() {
-  const a = state.layout?.anchors || [];
+  const a = shownLayout?.anchors || [];
   if (!a.length) return null;
   return {
     minX: Math.min(...a.map(p => p.x)), maxX: Math.max(...a.map(p => p.x)),
@@ -296,7 +353,7 @@ function drawMap(range, t, series) {
   }
 
   // Ankre
-  for (const a of state.layout?.anchors || []) {
+  for (const a of shownLayout?.anchors || []) {
     const x = T.sx(a.x), y = T.sy(a.y), r = 6;
     ctx.lineWidth = 2;
     ctx.strokeStyle = colors.text;
@@ -324,15 +381,23 @@ function drawMap(range, t, series) {
     ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2);
     if (active) { ctx.fillStyle = deviceColor(id); ctx.fill(); }
     else { ctx.lineWidth = 2; ctx.strokeStyle = deviceColor(id); ctx.stroke(); }
-    ctx.fillStyle = colors.text;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(deviceName(id), x + 10, y);
+    if (active || state.focus === id) {              // navn kun på aktive (ellers drukner kortet i tekst)
+      ctx.fillStyle = colors.text;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(deviceName(id), x + 10, y);
+    }
     targets.push({ kind: 'point', x, y, p, boost: 6 });
   }
 
   const empty = state.loaded && ![...series.values()].some(l => l.length);
   $('mapEmpty').hidden = !empty;
+  if (empty) {
+    const last = state.positions.at(-1)?.ts;
+    $('mapEmpty').textContent = last
+      ? `Ingen positioner i perioden. Sidste data: ${clock(last, !sameDay(last, Date.now() / 1000))}. Vælg "Alt" for at se dem.`
+      : 'Ingen positioner endnu';
+  }
 }
 
 function drawHeat(ctx, T, series) {
@@ -377,7 +442,7 @@ function drawTimeline(range, t) {
   const bucket = (range.to - range.from) / n;
   const counts = new Array(n).fill(0);
   for (const p of slice(range.from, range.to)) {
-    if (state.hidden.has(p.id) || (state.focus && state.focus !== p.id)) continue;
+    if (!shown(p.id) || (state.focus && state.focus !== p.id)) continue;
     counts[Math.min(n - 1, Math.floor((p.ts - range.from) / bucket))]++;
   }
   const max = Math.max(1, ...counts);
@@ -431,16 +496,18 @@ function renderSide(range, t, series) {
   $('statCount').textContent = count.toLocaleString('da-DK');
   const box = anchorBox();
   $('statArea').textContent = box ? `${num(box.maxX - box.minX, 1)} × ${num(box.maxY - box.minY, 1)} m` : '–';
-  const anchors = state.layout?.anchors || [];
-  $('statAnchors').textContent = state.layout?.source === 'gateway'
+  const L = shownLayout;
+  const anchors = L?.anchors || [];
+  $('statAnchors').textContent = L?.source === 'gateway'
     ? `${anchors.filter(a => a.online).length} / ${anchors.length}` : '–';
 
   // Opstilling
-  const L = state.layout;
   if (L) {
-    $('layoutSource').textContent = L.source === 'gateway'
-      ? `Meldt af gatewayen${L.updated ? ` kl. ${shortClock(L.updated, !sameDay(L.updated, Date.now() / 1000))}` : ''}: ${L.count} ankre${L.spacing ? `, ${num(L.spacing)} m mellem naboer` : ''}.`
-      : `Gatewayen har ikke meldt opstillingen endnu. Viser startværdien fra config.h: ${L.count} ankre, ${num(L.spacing)} m.`;
+    $('layoutSource').textContent = {
+      gateway:  `Meldt af gatewayen${L.updated ? ` kl. ${shortClock(L.updated, !sameDay(L.updated, Date.now() / 1000))}` : ''}: ${L.count} ankre${L.spacing ? `, ${num(L.spacing)} m mellem naboer` : ''}.`,
+      estimate: `Gatewayen har ikke meldt opstillingen. Arealet er skønnet ud fra positionerne, fordi gatewayen holder dem inden for ankrene: ${L.count} ankre (fra config.h) med ca. ${num(L.spacing)} m mellem naboer.`,
+      config:   `Gatewayen har ikke meldt opstillingen endnu. Viser startværdien fra config.h: ${L.count} ankre, ${num(L.spacing)} m.`,
+    }[L.source];
     const ul = $('anchorList');
     ul.replaceChildren(...L.anchors.map(a => {
       const li = document.createElement('li');
@@ -448,7 +515,7 @@ function renderSide(range, t, series) {
       pos.textContent = `A${a.id}  (${num(a.x)}, ${num(a.y)})${a.own ? ' · egen position' : ''}`;
       const st = document.createElement('span');
       st.className = 'state' + (a.online === true ? ' on' : a.online === false ? ' off' : '');
-      st.textContent = a.online === true ? 'online' : a.online === false ? 'mangler' : 'forventet';
+      st.textContent = a.online === true ? 'online' : a.online === false ? 'mangler' : L.source === 'estimate' ? 'skønnet' : 'forventet';
       li.append(pos, st);
       return li;
     }));
@@ -463,14 +530,22 @@ function renderDevices(range, t) {
   const inRange = new Map();
   for (const p of slice(range.from, t)) inRange.set(p.id, (inRange.get(p.id) || 0) + 1);
   const now = Date.now() / 1000;
-  if (!state.order.length) {
+  // Flest positioner først. Enheder under grænsen (støj) vises ikke, men tælles
+  const ids = state.order.filter(id => state.devices.get(id).total >= state.minPoints)
+    .sort((a, b) => state.devices.get(b).total - state.devices.get(a).total);
+  const noise = state.order.length - ids.length;
+  $('noiseNote').textContent = noise
+    ? `${noise} ${noise === 1 ? 'enhed' : 'enheder'} med under ${state.minPoints} positioner er skjult.` : '';
+  if (!ids.length) {
     const li = document.createElement('li');
     li.className = 'empty-row';
-    li.textContent = state.loaded ? 'Ingen enheder endnu. Tjek at mobilen er på wi-fi og har skærmen tændt.' : 'Henter…';
+    li.textContent = !state.loaded ? 'Henter…'
+      : noise ? 'Ingen enheder over grænsen. Sæt "Min. positioner" ned for at se dem.'
+      : 'Ingen enheder endnu. Tjek at mobilen er på wi-fi og har skærmen tændt.';
     ul.replaceChildren(li);
     return;
   }
-  ul.replaceChildren(...state.order.map(id => {
+  ul.replaceChildren(...ids.map(id => {
     const d = state.devices.get(id);
     const li = document.createElement('li');
     li.dataset.id = id;
@@ -494,7 +569,7 @@ function renderDevices(range, t) {
     const name = document.createElement('span');
     name.className = 'dev-name' + (state.names[id] ? '' : ' mono');
     name.textContent = deviceName(id);
-    name.title = `${id}${d.slot < 0 ? ' (grå: mere end 8 enheder)' : ''}`;
+    name.title = `${id} · ${d.total.toLocaleString('da-DK')} positioner i alt${d.slot < 0 ? ' (grå: kun de 8 største enheder får farve)' : ''}`;
     name.addEventListener('dblclick', () => startRename(name, id));
 
     const meta = document.createElement('span');
@@ -529,7 +604,7 @@ function startRename(span, id) {
 }
 
 function renderTable(range, t) {
-  const rows = slice(range.from, t).filter(p => !state.hidden.has(p.id));
+  const rows = slice(range.from, t).filter(p => shown(p.id));
   const withDate = !sameDay(range.from, range.to);
   $('tableSub').textContent = rows.length > MAX_TABLE_ROWS
     ? `Viser de nyeste ${MAX_TABLE_ROWS} af ${rows.length.toLocaleString('da-DK')}` : `${rows.length} positioner`;
@@ -549,6 +624,7 @@ function renderTable(range, t) {
 let lastSide = 0;
 function render(sideToo = true) {
   if (!colors) readColors();
+  shownLayout = effectiveLayout();
   const range = currentRange();
   const t = playheadTime(range);
   const series = visibleSeries(range, t);
@@ -663,7 +739,7 @@ timeline.addEventListener('pointermove', e => {
   const i = Math.min(tl.n - 1, Math.floor(f * tl.n));
   const from = tl.range.from + i * tl.bucket, to = from + tl.bucket;
   const ids = new Set();
-  for (const p of slice(from, to)) if (!state.hidden.has(p.id)) ids.add(p.id);
+  for (const p of slice(from, to)) if (shown(p.id)) ids.add(p.id);
   const withDate = !sameDay(tl.range.from, tl.range.to);
   showTip(e, t => {
     t.append(el('div', 'tt-value', `${tl.counts[i].toLocaleString('da-DK')} positioner`));
@@ -715,6 +791,7 @@ function syncButtons() {
   for (const b of $('viewButtons').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.view === state.view);
   $('customRange').hidden = state.range !== 'custom';
   $('smoothSelect').value = String(state.smooth);
+  $('minPointsSelect').value = String(state.minPoints);
   $('tableBtn').setAttribute('aria-pressed', state.showTable);
   $('tableBtn').textContent = state.showTable ? 'Skjul tabel' : 'Vis tabel';
   $('tableCard').hidden = !state.showTable;
@@ -755,11 +832,17 @@ $('viewButtons').addEventListener('click', e => {
   render();
 });
 $('smoothSelect').addEventListener('change', e => { state.smooth = Number(e.target.value); save('smooth', state.smooth); render(); });
+$('minPointsSelect').addEventListener('change', e => {
+  state.minPoints = Number(e.target.value);
+  save('minPoints', state.minPoints);
+  extentCache = { n: -1, e: null };                  // støj-grænsen påvirker skønnet over arealet
+  render();
+});
 $('tableBtn').addEventListener('click', () => { state.showTable = !state.showTable; syncButtons(); render(); });
 // Fremhæv en enhed: lyttes på listen, fordi rækkerne bygges om hvert sekund
 $('deviceList').addEventListener('pointerover', e => {
   const id = e.target.closest('li[data-id]')?.dataset.id || null;
-  const next = id && !state.hidden.has(id) ? id : null;
+  const next = id && shown(id) ? id : null;
   if (next !== state.focus) {
     state.focus = next;
     for (const li of $('deviceList').children) li.classList.toggle('focus', li.dataset.id === next);
@@ -797,13 +880,63 @@ function showStatus(s) {
   if (s.mode) $('subtitle').textContent = s.mode === 'demo' ? 'Demo med opdigtede enheder' : s.topic ? `Positioner fra ${s.topic}` : 'Positioner fra gatewayen';
 }
 
+// ---------- Topic ----------
+async function refreshTopics() {
+  try {
+    const data = await (await fetch('/api/topics')).json();
+    $('topicPicker').hidden = data.demo;
+    if (data.demo) return;
+    const select = $('topicSelect');
+    const list = data.topics.includes(data.current) || !data.current ? data.topics : [data.current, ...data.topics];
+    select.replaceChildren(...(data.current ? [] : [new Option('Vælg…', '')]), ...list.map(t => new Option(t, t)));
+    select.value = data.current || '';
+  } catch {}
+}
+$('topicSelect').addEventListener('focus', refreshTopics);  // nye grupper dukker op uden genindlæsning
+$('topicSelect').addEventListener('change', async e => {
+  const topic = e.target.value;
+  if (!topic) return;
+  try {
+    const res = await fetch('/api/topic', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || res.status);
+  } catch (err) {
+    showStatus({ connected: false, message: `Kunne ikke skifte topic: ${err.message}` });
+  }
+});
+
+// ---------- Historik ----------
+let loadToken = 0, buffered = [];
+async function loadPositions() {
+  const token = ++loadToken;
+  state.loaded = false;
+  buffered = [];
+  try {
+    const data = await (await fetch('/api/positions')).json();
+    if (token !== loadToken) return;                 // et nyere kald er i gang
+    state.positions = data.positions;
+    state.devices = new Map();
+    state.order = [];
+    for (const p of state.positions) registerDevice(p);
+    assignSlots();
+    extentCache = { n: -1, e: null };
+    const seen = new Set(state.positions.map(p => `${p.id}|${p.ts}`));
+    for (const p of buffered) if (!seen.has(`${p.id}|${p.ts}`)) addPosition(p);
+  } catch (err) {
+    showStatus({ connected: false, message: `Kunne ikke hente historik: ${err.message}` });
+  }
+  if (token !== loadToken) return;
+  state.loaded = true;
+  render();
+}
+
 // ---------- Start ----------
-async function start() {
+function start() {
   applyTheme();
   syncButtons();
   render();
 
-  const buffered = [];
   const stream = new EventSource('/api/stream');
   stream.addEventListener('status', e => showStatus(JSON.parse(e.data)));
   stream.addEventListener('layout', e => { state.layout = JSON.parse(e.data); scheduleRender(); });
@@ -812,20 +945,19 @@ async function start() {
     if (!state.loaded) buffered.push(p);
     else { addPosition(p); if (!state.playing) scheduleRender(); }
   });
+  stream.addEventListener('reset', () => {           // nyt topic: start forfra
+    stopPlaying();
+    state.playhead = null;
+    state.focus = null;
+    state.positions = [];
+    state.devices = new Map();
+    state.order = [];
+    refreshTopics();
+    loadPositions();
+  });
+  stream.addEventListener('reload', () => loadPositions());   // mange nye positioner på én gang (fx historik)
+  stream.addEventListener('open', () => { refreshTopics(); loadPositions(); });   // også efter genstart af serveren
   stream.addEventListener('error', () => showStatus({ connected: false, message: 'Mistet forbindelsen til den lokale server – kører npm start stadig?' }));
-
-  try {
-    const res = await fetch('/api/positions');
-    const data = await res.json();
-    state.positions = data.positions;
-    for (const p of state.positions) registerDevice(p);
-  } catch (err) {
-    showStatus({ connected: false, message: `Kunne ikke hente historik: ${err.message}` });
-  }
-  const seen = new Set(state.positions.map(p => `${p.id}|${p.ts}`));
-  for (const p of buffered) if (!seen.has(`${p.id}|${p.ts}`)) addPosition(p);
-  state.loaded = true;
-  render();
 
   setInterval(() => {                                // live: perioden glider, "sidst set" opdateres
     if (state.playing) return;
