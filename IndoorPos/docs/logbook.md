@@ -15,3 +15,13 @@ Ankrene finder nu selv gatewayen, så MAC-adresser ikke skal skrives ind.
 Ankrene stilles altid med uret, så hvert anker kun skal have et nummer.
 Alle boards bruger nu det samme program, og rollen vælges i Serial Monitor.
 Ankrene finder selv gatewayens kanal, og kun mobiler på wi-fi spores.
+
+## 27. november 2026
+Antal ankre og afstand skrives nu i gatewayens Serial Monitor og gemmes, så vi ikke skal uploade igen.
+Gatewayen fjerner selv et anker, der har været væk i 30 sekunder.
+Vi gjorde det lettere at skrive kommandoer i Serial Monitor.
+Vi testede systemet og lavede et større testområde med 4 m mellem ankrene.
+Vi kan nu kalibrere direkte på gatewayen uden at uploade.
+Vi kan vælge kun at følge vores egne mobiler, så alle andre smides væk.
+Gatewayen udglatter nu målingerne, så positionen hopper mindre.
+Vi begyndte på et web-kort, der viser positionerne med ruter og heatmap.
