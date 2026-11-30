@@ -46,7 +46,7 @@ bool readHello(const uint8_t* data, int len) {
   memcpy(&hello, data, sizeof(hello));
   if (hello.version != PROTOCOL_VERSION || hello.type != MSG_GATEWAY_HELLO) return false;
   if (hello.group != group) return false;            // en anden gruppes gateway
-  if (hello.channel >= 1 && hello.channel <= 14) gatewayChannel = hello.channel;
+  if (hello.channel >= 1 && hello.channel <= 13) gatewayChannel = hello.channel;   // kun de kanaler, ankeret selv søger på
   return true;
 }
 
@@ -65,7 +65,7 @@ public:
   bool begin() { return add(); }
   void onReceive(const uint8_t* data, size_t len, bool broadcast) override {
     lastHeard = millis();                            // gatewayens "hello" hver GATEWAY_HELLO_MS
-    readHello(data, len);                            // følg med, hvis gatewayen (routeren) skifter kanal
+    readHello(data, len);                            // kun til advarslen i loop(): kanalen skiftes ikke herfra
   }
   bool sendMeasurement(const Measurement& m) {
     waitingForAck = true;
@@ -225,9 +225,12 @@ void loop() {
     delay(20);
   }
 
-  if (gatewayChannel && gatewayChannel != channel) { // routeren har skiftet kanal: følg med gatewayen
-    Serial.printf("Gateway moved to channel %d\n", gatewayChannel);
-    useChannel(gatewayChannel);
+  // Et hello er ikke signeret, så et kørende anker skifter ikke kanal på grund af det (en falsk
+  // besked kunne ellers flytte alle ankre væk fra gatewayen). Kanalen vælges kun ved opstart.
+  static uint8_t warnedChannel = 0;
+  if (gatewayChannel && gatewayChannel != channel && gatewayChannel != warnedChannel && !consoleBusy()) {
+    warnedChannel = gatewayChannel;
+    Serial.printf("Gateway says channel %d, this anchor is on %d - restart the anchor\n", gatewayChannel, channel);
   }
 
   static unsigned long lastHello = 0;

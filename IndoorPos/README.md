@@ -147,7 +147,7 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 | `no room for more encrypted anchors` | For mange krypterede ankre. Sæt `ESPNOW_ENCRYPT = false` |
 | `MQTT error 4/5` | Forkert MQTT-login |
 | Positionen hopper meget | RSSI svinger 3-4 dB, selv når mobilen ligger stille, så små hop er normalt. Sænk `RSSI_SMOOTHING`, og hold ankrene i samme højde med fri antenne. Tjek med `devices`, at alle ankre hører mobilen |
-| Ét anker viser tit `--` i `devices` | Det hører kun få af mobilens pakker. Tjek i ankerets Serial Monitor, at `Gateway found on channel` er samme kanal som gatewayens `WiFi OK, channel`. Genstart ankeret, hvis ikke |
+| Ét anker viser tit `--` i `devices` | Det hører kun få af mobilens pakker. Tjek i ankerets Serial Monitor, at `Gateway found on channel` er samme kanal som gatewayens `WiFi OK, channel`. Genstart ankeret, hvis ikke, eller hvis det skriver `Gateway says channel ...` (routeren har skiftet kanal) |
 | Ingen position, selvom to ankre hører mobilen | Med 3 eller flere ankre skal mindst 3 have hørt mobilen inden for 10 sekunder |
 | Positionen bliver i midten, også i et hjørne | Hold mobilen 20 cm fra et anker i ½ minut med `watch`. Det anker skal være mindst 10 dB stærkere end de andre. Er det ikke, er det radioen: løft ankrene op fra bordet og væk fra metal og kroppe, og hold mobilen fri i hånden. Er det, så sænk `n` med `calib` |
 

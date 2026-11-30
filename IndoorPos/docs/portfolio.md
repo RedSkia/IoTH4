@@ -47,7 +47,7 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Kalibrering med `calib` | `a` (RSSI ved 1 m) og `n` måles i lokalet og skrives direkte på gatewayen. Med `watch` vises RSSI og afstand fra hvert anker, så tallene kan aflæses |
 | Udglatning af RSSI (`RSSI_SMOOTHING` = 0,3) | RSSI svinger 3-4 dB fra vindue til vindue, også når mobilen ligger stille. Hver ny måling flytter kun værdien 30 % af vejen, så positionen bliver roligere. Først brugte vi 0,5. En måling huskes i 10 sekunder (`STALE_MS`), så et anker, der springer et vindue over, ikke falder ud af beregningen |
 | Mindst 3 ankre, når der står 3 eller flere | To ankre giver kun et punkt på linjen mellem dem. Før hoppede positionen ud på kanten, hver gang et anker ikke hørte mobilen i et vindue. De samme rå målinger regnet igennem på computeren (30. november) med denne regel og den roligere udglatning: hop mellem to positioner faldt fra 0,6 m til 0,2 m. Ikke målt på boards endnu |
-| Gatewayens kanal står i dens "hello" | Wi-fi-kanalerne overlapper, så et hello kan også høres på nabokanalerne. Et anker, der søger fra kanal 1, kan derfor stoppe én kanal for tidligt og hører så kun få af mobilens pakker. Nu bruger ankeret den kanal, gatewayen selv skriver |
+| Gatewayens kanal står i dens "hello" | Wi-fi-kanalerne overlapper, så et hello kan også høres på nabokanalerne. Et anker, der søger fra kanal 1, kan derfor stoppe én kanal for tidligt og hører så kun få af mobilens pakker. Nu bruger ankeret den kanal, gatewayen selv skriver, når det finder gatewayen ved opstart |
 | Position direkte ud fra RSSI-forskelle | Gatewayen finder punktet, hvor forskellen i signalstyrke mellem ankrene passer bedst (søgning i et gitter inden for området). Mobilens sendestyrke fjernes, så kun `n` skal kalibreres. Den gamle metode regnede først afstande ud, og var de for store (ukalibreret), landede alle positioner i midten |
 | `watch`: følg kun udvalgte mobiler | Til test og kalibrering. Andre enheder smides væk med det samme og sendes ikke til MQTT |
 | Web-kort på egen computer (PR #1) | Viser ruter, heatmap og tidslinje ud fra MQTT-dataene. Kører kun på `localhost`. Gatewayen sender opstillingen på `elever/<bruger>/anchors`, så kortet kan tegne ankrene |
@@ -77,7 +77,7 @@ Bemærk: en hash med salt er **pseudonymisering**, ikke anonymisering. Den, der 
 ### Hvem kan få adgang, og kan nogen lytte med?
 | Trin | Beskyttelse |
 |---|---|
-| Anker → gateway | ESP-NOW krypteret med PMK/LMK. Hello-beskederne er ukrypterede, men indeholder kun ankerets nummer og position |
+| Anker → gateway | ESP-NOW krypteret med PMK/LMK. Hello-beskederne er ukrypterede og ikke signerede. De indeholder kun ankerets nummer og position og gatewayens kanal. En falsk hello kan derfor forstyrre et anker, mens det leder efter gatewayen (forkert kanal eller forkert gateway), men ikke læse eller forfalske målinger. Et kørende anker skifter ikke kanal på grund af en hello |
 | Gateway → server | TLS med lærerens CA-certifikat og login |
 | Server | Kun brugere med login. ACL'en giver os kun adgang til `elever/<bruger>/` |
 | Web-kort (PR #1) | Kører på egen computer og svarer kun på `localhost`, så andre på nettet ikke kan åbne det |
