@@ -242,7 +242,7 @@ void registerAnchor(const uint8_t* mac, const AnchorHello& hello) {
     a->used = true;
     memcpy(a->mac, mac, 6);
   }
-  bool  ownPos = !isnan(hello.x) && !isnan(hello.y);
+  bool  ownPos = isfinite(hello.x) && isfinite(hello.y);                   // NAN (eller noget ugyldigt) = brug opstillingen
   Point pos    = ownPos ? Point{hello.x, hello.y}                              // egen position
                         : ringPosition(hello.anchorId, ringSize, spacing);     // kun nummer: brug opstillingen
   bool moved = a->id != hello.anchorId || a->pos.x != pos.x || a->pos.y != pos.y;
@@ -401,6 +401,7 @@ void computePositions() {
   }
 
   unsigned long now = millis();
+  bool          warnedNoTime = false;
   for (Tracked& t : tracked) {
     if (!t.used) continue;
     if (now - t.lastSeen > FORGET_MS || !passesFilter(t.id)) {   // dataminimering: glem gamle/ikke-fulgte enheder
@@ -439,8 +440,9 @@ void computePositions() {
 
     time_t ts = time(nullptr);
     if (ts < 1700000000) {                           // tiden er ikke hentet (NTP) endnu: ingen 1970-data
-      if (!consoleBusy()) Serial.println("No valid time yet - position not published");
-      return;
+      if (!warnedNoTime && !consoleBusy()) Serial.println("No valid time yet - position not published");
+      warnedNoTime = true;
+      continue;                                      // de andre enheder skal stadig ryddes op og vises
     }
     char clock[32];
     timeText(clock, sizeof(clock), ts);

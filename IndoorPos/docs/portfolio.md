@@ -46,7 +46,7 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Anker fjernes efter 30 s uden lyd | Et slukket anker må ikke give en gammel måling. Gatewayen regner videre med resten, og ankeret kommer selv med igen |
 | Kalibrering med `calib` | `a` (RSSI ved 1 m) og `n` måles i lokalet og skrives direkte på gatewayen. Med `watch` vises RSSI og afstand fra hvert anker, så tallene kan aflæses |
 | Udglatning af RSSI (`RSSI_SMOOTHING` = 0,5) | RSSI svinger meget. Hver ny måling flytter kun værdien halvvejs, så positionen bliver roligere |
-| Robust beregning (vægtet Gauss-Newton) | Nære ankre vægter mest, fordi deres afstand er mest præcis. Beregningen starter i et vægtet midtpunkt og holdes inden for området, så én dårlig måling ikke trækker positionen ud til kanten |
+| Position direkte ud fra RSSI-forskelle | Gatewayen finder punktet, hvor forskellen i signalstyrke mellem ankrene passer bedst (søgning i et gitter inden for området). Mobilens sendestyrke fjernes, så kun `n` skal kalibreres. Den gamle metode regnede først afstande ud, og var de for store (ukalibreret), landede alle positioner i midten |
 | `watch`: følg kun udvalgte mobiler | Til test og kalibrering. Andre enheder smides væk med det samme og sendes ikke til MQTT |
 | Web-kort på egen computer (PR #1) | Viser ruter, heatmap og tidslinje ud fra MQTT-dataene. Kører kun på `localhost`. Gatewayen sender opstillingen på `elever/<bruger>/anchors`, så kortet kan tegne ankrene |
 

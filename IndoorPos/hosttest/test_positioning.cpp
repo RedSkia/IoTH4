@@ -91,7 +91,7 @@ int main() {
   for (int i = 0; i < 3; i++) r3[i] = ringPosition(i + 1, 3, 2);
   check("Ring of 3 can locate a phone", solve(r3, 3, {1.0f, 0.6f}, p) && near(p, {1.0f, 0.6f}, 0.01f));
 
-  // Robust metode (estimate), som gatewayen bruger
+  // Metoden ud fra afstande (estimate). Gatewayen bruger nu estimateRssi længere nede
   Point sq[4] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
   Point lo = {0, 0}, hi = {4, 4};
   auto exact = [&](Point truth, Point& out) {
@@ -120,18 +120,17 @@ int main() {
   // Testdata laves med en sendestyrke, som metoden IKKE får at vide (-52 og -38 dBm ved 1 m).
   auto fromRssi = [&](Point truth, float a, float n, const float* noise, Point& out) {
     float rs[4];
-    for (int i = 0; i < 4; i++) rs[i] = rssiAt(fmaxf(dist(sq[i], truth), 0.5f), a, n) + (noise ? noise[i] : 0);
+    for (int i = 0; i < 4; i++) rs[i] = rssiAt(dist(sq[i], truth), a, n) + (noise ? noise[i] : 0);
     return estimateRssi(sq, rs, 4, n, lo, hi, out);
   };
   check("estimateRssi: middle",                    fromRssi({2, 2}, -52, 2.5f, nullptr, p) && near(p, {2, 2}, 0.03f));
   check("estimateRssi: off-centre",                fromRssi({1.2f, 2.9f}, -52, 2.5f, nullptr, p) && near(p, {1.2f, 2.9f}, 0.03f));
-  check("estimateRssi: corner A1 is reached",      fromRssi({0.3f, 0.3f}, -52, 2.5f, nullptr, p) && near(p, {0.3f, 0.3f}, 0.3f));
-  check("estimateRssi: corner A3 is reached",      fromRssi({3.7f, 3.7f}, -52, 2.5f, nullptr, p) && near(p, {3.7f, 3.7f}, 0.3f));
+  check("estimateRssi: corner A1 is reached",      fromRssi({0.5f, 0.5f}, -52, 2.5f, nullptr, p) && near(p, {0.5f, 0.5f}, 0.1f));
+  check("estimateRssi: corner A3 is reached",      fromRssi({3.5f, 3.5f}, -52, 2.5f, nullptr, p) && near(p, {3.5f, 3.5f}, 0.1f));
   check("estimateRssi: edge between A2 and A3",    fromRssi({3.8f, 2.0f}, -52, 2.5f, nullptr, p) && near(p, {3.8f, 2.0f}, 0.05f));
   Point weak, strong;                                // mobilens styrke må ikke flytte positionen
-  fromRssi({0.8f, 3.1f}, -52, 2.5f, nullptr, weak);
-  fromRssi({0.8f, 3.1f}, -38, 2.5f, nullptr, strong);
-  check("estimateRssi: transmit power does not matter", near(weak, strong, 0.01f));
+  check("estimateRssi: transmit power does not matter", fromRssi({0.8f, 3.1f}, -52, 2.5f, nullptr, weak) &&
+                                                         fromRssi({0.8f, 3.1f}, -38, 2.5f, nullptr, strong) && near(weak, strong, 0.01f));
   float noise4[4] = {3, -3, 2, -2};
   check("estimateRssi: RSSI noise +-3 dB within 1 m", fromRssi({0.7f, 1.3f}, -52, 2.5f, noise4, p) && near(p, {0.7f, 1.3f}, 1.0f));
   float equal[4] = {-62, -62, -62, -62};
@@ -150,6 +149,10 @@ int main() {
   check("estimateRssi: 6-anchor ring",             [&] { float rs[6]; for (int i = 0; i < 6; i++) rs[i] = rssiAt(dist(r[i], {1.8f, 1.5f}), -50, 2.0f);
                                                          Point mn = {0, 0}, mx = {4, 3.47f};
                                                          return estimateRssi(r, rs, 6, 2.0f, mn, mx, p) && near(p, {1.8f, 1.5f}, 0.03f); }());
+  check("estimateRssi: large room (100 m)",        [&] { Point big[4] = {{0, 0}, {100, 0}, {100, 100}, {0, 100}}; float rs[4];
+                                                         for (int i = 0; i < 4; i++) rs[i] = rssiAt(dist(big[i], {90, 50}), -52, 2.5f);
+                                                         return estimateRssi(big, rs, 4, 2.5f, {0, 0}, {100, 100}, p) && near(p, {90, 50}, 0.5f); }());
+  check("estimateRssi: infinite area rejected",    !estimateRssi(sq, equal, 4, 2.5f, lo, {INFINITY, 4}, p));
   check("estimateRssi: fewer than 2 rejected",     !estimateRssi(sq, one, 1, 2.5f, lo, hi, p));
 
   printf("\n%s (%d failed)\n", fails ? "TESTS FAILED" : "ALL TESTS PASSED", fails);

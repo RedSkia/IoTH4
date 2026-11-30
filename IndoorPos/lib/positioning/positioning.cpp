@@ -126,7 +126,8 @@ bool estimate(const Point* anchors, const float* distances, int count, Point min
 // Fejlen er derfor spredningen af v_i, og A behøver aldrig at kendes.
 static const float NEAR_M = 0.5f;                    // tættere på et anker end det kan RSSI ikke skelne
 
-static float rssiMisfit(Point p, const Point* anchors, const float* rssi, int count, float n, Point centre) {
+static float rssiMisfit(Point p, const Point* anchors, const float* rssi, int count, float n,
+                         Point centre, float tieWeight) {
   float sum = 0, sumSq = 0;
   for (int i = 0; i < count; i++) {
     float dx = p.x - anchors[i].x;
@@ -139,14 +140,15 @@ static float rssiMisfit(Point p, const Point* anchors, const float* rssi, int co
   }
   float misfit = sumSq - sum * sum / count;          // Σ (v - gennemsnit)²  i dB²
   // Bittelille træk mod de stærkeste ankre: vælger, når flere punkter passer lige godt (fx 3 ankre).
-  // 0.01 dB² pr. m² er langt under RSSI-støjen, så den flytter aldrig en tydelig position.
+  // Højst ca. 0.3 dB² over hele området, langt under RSSI-støjen, så den flytter aldrig en tydelig position.
   float cx = p.x - centre.x, cy = p.y - centre.y;
-  return misfit + 0.01f * (cx * cx + cy * cy);
+  return misfit + tieWeight * (cx * cx + cy * cy);
 }
 
 bool estimateRssi(const Point* anchors, const float* rssi, int count, float pathLossExponent,
                   Point min, Point max, Point& result) {
   if (count < 2 || !(pathLossExponent > 0)) return false;
+  if (!isfinite(min.x) || !isfinite(min.y) || !isfinite(max.x) || !isfinite(max.y)) return false;   // ellers løber søgningen løbsk
   const float n = pathLossExponent;
 
   if (count == 2) {
@@ -172,14 +174,16 @@ bool estimateRssi(const Point* anchors, const float* rssi, int count, float path
   centre = {centre.x / wsum, centre.y / wsum};
 
   // Søg i et gitter over hele området, og forfin to gange omkring det bedste punkt.
-  // 20 felter, så 1/5 og 1/5 igen: præcision 1/500 af området (8 mm ved 4 m), ca. 700 punkter i alt.
-  float step = fmaxf(max.x - min.x, max.y - min.y) / 20.0f;
-  if (!(step > 1e-4f)) {                             // alle ankre i samme punkt
+  // 12 felter, så 1/4 og 1/4 igen: præcision 1/192 af området (2 cm ved 4 m), ca. 330 punkter i alt.
+  float size = fmaxf(max.x - min.x, max.y - min.y);
+  if (!(size > 1e-3f)) {                             // alle ankre i samme punkt
     result = min;
     return true;
   }
-  Point best     = clampToBox(centre, min, max);
-  float bestCost = rssiMisfit(best, anchors, rssi, count, n, centre);
+  float tieWeight = 0.16f / (size * size);           // samme lille træk, uanset hvor stort området er
+  float step      = size / 12.0f;
+  Point best      = clampToBox(centre, min, max);
+  float bestCost  = rssiMisfit(best, anchors, rssi, count, n, centre, tieWeight);
   Point lo = min, hi = max;
   for (int round = 0; round < 3; round++) {
     int nx = (int)ceilf((hi.x - lo.x) / step - 1e-3f);
@@ -187,13 +191,13 @@ bool estimateRssi(const Point* anchors, const float* rssi, int count, float path
     for (int i = 0; i <= nx; i++) {
       for (int j = 0; j <= ny; j++) {
         Point p    = clampToBox({lo.x + i * step, lo.y + j * step}, lo, hi);
-        float cost = rssiMisfit(p, anchors, rssi, count, n, centre);
+        float cost = rssiMisfit(p, anchors, rssi, count, n, centre, tieWeight);
         if (cost < bestCost) { bestCost = cost; best = p; }
       }
     }
     lo   = clampToBox({best.x - step, best.y - step}, min, max);
     hi   = clampToBox({best.x + step, best.y + step}, min, max);
-    step /= 5.0f;
+    step /= 4.0f;
   }
   result = best;
   return true;
