@@ -35,6 +35,21 @@ Seen         seen[MAX_DEVICES];
 int          seenCount = 0;
 portMUX_TYPE seenLock  = portMUX_INITIALIZER_UNLOCKED;
 
+// ---------- Gatewayens "hello" ----------
+uint32_t         group = 0;                          // vores gruppe (hash af MQTT_USER)
+volatile uint8_t gatewayChannel = 0;                 // kanalen, gatewayen selv siger, den er på (0 = ukendt)
+
+// Læser et hello og husker gatewayens kanal. false = ikke et hello fra vores gruppes gateway.
+bool readHello(const uint8_t* data, int len) {
+  if (len != sizeof(GatewayHello)) return false;
+  GatewayHello hello;
+  memcpy(&hello, data, sizeof(hello));
+  if (hello.version != PROTOCOL_VERSION || hello.type != MSG_GATEWAY_HELLO) return false;
+  if (hello.group != group) return false;            // en anden gruppes gateway
+  if (hello.channel >= 1 && hello.channel <= 14) gatewayChannel = hello.channel;
+  return true;
+}
+
 // ---------- ESP-NOW ----------
 class BroadcastPeer : public ESP_NOW_Peer {          // til "hello" til alle
 public:
@@ -50,6 +65,7 @@ public:
   bool begin() { return add(); }
   void onReceive(const uint8_t* data, size_t len, bool broadcast) override {
     lastHeard = millis();                            // gatewayens "hello" hver GATEWAY_HELLO_MS
+    readHello(data, len);                            // følg med, hvis gatewayen (routeren) skifter kanal
   }
   bool sendMeasurement(const Measurement& m) {
     waitingForAck = true;
@@ -73,15 +89,11 @@ GatewayPeer*  gateway = nullptr;
 uint8_t       gatewayMac[6];
 volatile bool gatewayFound = false;
 uint32_t      seq = 0;
-uint32_t      group = 0;                             // vores gruppe (hash af MQTT_USER)
+uint8_t       channel = 1;                           // kanalen, ankeret lytter på nu
 
 // Beskeder fra ukendte afsendere: her opdager vi gatewayen
 void onUnknownSender(const esp_now_recv_info_t* info, const uint8_t* data, int len, void* arg) {
-  if (gatewayFound || len != sizeof(GatewayHello)) return;
-  GatewayHello hello;
-  memcpy(&hello, data, sizeof(hello));
-  if (hello.version != PROTOCOL_VERSION || hello.type != MSG_GATEWAY_HELLO) return;
-  if (hello.group != group) return;                  // en anden gruppes gateway
+  if (gatewayFound || !readHello(data, len)) return;
   memcpy(gatewayMac, info->src_addr, 6);
   gatewayFound = true;
 }
@@ -139,6 +151,13 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
 // Ankrene er ikke forbundet til routeren, men skal være på dens kanal, ellers kan gatewayen
 // (som er forbundet) ikke modtage ESP-NOW. Ankeret prøver kanal 1-13, til det hører gatewayen.
 // Det virker også, når der er flere routere med samme navn på forskellige kanaler.
+// Et hello kan også høres på nabokanalerne (kanalerne overlapper). Derfor står gatewayens kanal
+// i beskeden, og det er den, ankeret bruger. På en nabokanal hører ankeret kun få af mobilens pakker.
+void useChannel(uint8_t next) {
+  channel = next;
+  esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+}
+
 void sayHello() {
   AnchorHello hello = {PROTOCOL_VERSION, MSG_ANCHOR_HELLO, group, anchorId, anchorX, anchorY};
   broadcast.sendBytes(&hello, sizeof(hello));
@@ -146,16 +165,20 @@ void sayHello() {
 
 void findGateway() {
   Serial.println("Looking for gateway on channel 1-13 ...");
-  int channel = 1;
+  uint8_t scan = 1;
   while (!gatewayFound) {                            // dobbeltblink = leder efter gatewayen
-    esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+    useChannel(scan);
     unsigned long start = millis();
     while (!gatewayFound && millis() - start < 2 * GATEWAY_HELLO_MS) {
       blink(2, 60);
       delay(150);
       handleConsole();
     }
-    if (!gatewayFound) channel = channel % 13 + 1;
+    if (!gatewayFound) scan = scan % 13 + 1;
+  }
+  if (gatewayChannel && gatewayChannel != scan) {    // hørt på en nabokanal: skift til den rigtige
+    Serial.printf("Heard the gateway on channel %d, but it is on channel %d\n", scan, gatewayChannel);
+    useChannel(gatewayChannel);
   }
   Serial.printf("Gateway found on channel %d\n", channel);
   printMac("Gateway MAC:", gatewayMac);
@@ -200,6 +223,11 @@ void loop() {
   while (millis() - windowStart < WINDOW_MS) {       // kan stadig sættes op imens
     handleConsole();
     delay(20);
+  }
+
+  if (gatewayChannel && gatewayChannel != channel) { // routeren har skiftet kanal: følg med gatewayen
+    Serial.printf("Gateway moved to channel %d\n", gatewayChannel);
+    useChannel(gatewayChannel);
   }
 
   static unsigned long lastHello = 0;

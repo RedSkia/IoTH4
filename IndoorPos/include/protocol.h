@@ -4,7 +4,7 @@
 // Beskeder mellem ankre og gateway over ESP-NOW.
 // Enheder identificeres kun med en hash af MAC-adressen. Den rå MAC sendes aldrig.
 
-const uint8_t PROTOCOL_VERSION = 3;
+const uint8_t PROTOCOL_VERSION = 4;
 const int     DEVICE_ID_BYTES  = 8;                  // 64 bit af SHA-256-hashen
 
 enum MessageType : uint8_t {
@@ -28,6 +28,7 @@ struct __attribute__((packed)) GatewayHello {
   uint8_t  version;
   uint8_t  type;                                     // MSG_GATEWAY_HELLO
   uint32_t group;
+  uint8_t  channel;                                  // gatewayens wi-fi-kanal: et hello kan også høres på nabokanalerne
 };
 
 struct __attribute__((packed)) AnchorHello {
