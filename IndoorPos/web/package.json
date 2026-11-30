@@ -1,0 +1,17 @@
+{
+  "name": "indoorpos-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lokalt kort og heatmap over IndoorPos-positioner fra MQTT",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node server.js --demo"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "mqtt": "^5.10.0"
+  }
+}

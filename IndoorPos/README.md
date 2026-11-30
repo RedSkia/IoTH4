@@ -14,6 +14,7 @@ Virker med **2 ankre** (position på en linje) og **3 eller flere** (position i 
 | Gateway | `src/gateway/` | Finder ankrene, modtager RSSI, beregner (x, y), sender til MQTT med TLS |
 | Matematik | `lib/positioning/` | RSSI → afstand, trilateration og position på en linje. Uden Arduino, så den kan testes og genbruges |
 | Beskeder | `include/protocol.h` | Hello fra gateway, hello fra anker, måling |
+| Web | `web/` | Lokalt kort med ruter, heatmap og tidslinje for en valgfri gruppe. Henter fra brokerens log og MQTT. Se [web/README.md](web/README.md) |
 
 **Dataflow:** mobil → (wi-fi-pakke) → anker → (ESP-NOW) → gateway → (MQTT, TLS) → wilsons.local → database.
 
@@ -99,6 +100,17 @@ Topic: `elever/<bruger>/position` på `wilsons.local:8883` (TLS + login).
 | `ts` | Unix-tid, til beregninger (fx antal pr. time) |
 | `x`, `y` | Position i meter, i samme koordinater som ankrenes positioner |
 | `anchors` | Antal ankre bag beregningen |
+
+Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker kommer eller går, når `anchors`/`spacing` ændres, og når gatewayen forbinder. Web-kortet bruger den til ankrene og arealet.
+```json
+{"count":4,"spacing":2.00,"anchors":[{"id":1,"x":0.00,"y":0.00,"online":true,"own":false},{"id":2,"x":2.00,"y":0.00,"online":false,"own":false}]}
+```
+| Felt | Betyder |
+|---|---|
+| `count`, `spacing` | Opstillingen fra `anchors <n>` og `spacing <m>` |
+| `anchors` | Alle pladser i ringen (også manglende) og ankre med højere nummer |
+| `online` | `false` = ankeret er ikke hørt (pladsen er tom) |
+| `own` | `true` = ankeret har fået sin position i hånden (fx `3 1.5 2`) |
 
 **Krav til datalagringen:** en MQTT-broker med TLS på port 8883, et login med skriveret til `elever/<bruger>/#` og en subscriber, der gemmer hver JSON-linje (fx lærerens Mosquitto + MongoDB). Felterne er flade, så der kan grupperes direkte på `ts` (pr. time) og `x`/`y` (heatmap).
 
