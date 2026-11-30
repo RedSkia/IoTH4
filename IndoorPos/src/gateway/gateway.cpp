@@ -409,18 +409,22 @@ void computePositions() {
     }
 
     Point pos[MAX_ANCHORS];
-    float dist[MAX_ANCHORS];
+    float rssi[MAX_ANCHORS];
+    float dist[MAX_ANCHORS];                         // kun til visning (watch) og kalibrering
     int   used[MAX_ANCHORS];                         // hvilke pladser i anchors[] der er med
     int   count = 0;
     for (int s = 0; s < MAX_ANCHORS; s++) {
       if (!anchors[s].used || t.seenAt[s] == 0 || now - t.seenAt[s] > STALE_MS) continue;
       pos[count]  = anchors[s].pos;
+      rssi[count] = t.rssi[s];
       dist[count] = rssiToDistance(t.rssi[s], rssiAt1m, pathLossN);
       used[count] = s;
       count++;
     }
+    // Positionen regnes direkte ud fra RSSI-forskellene (se positioning.h), ikke ud fra afstandene.
+    // Afstande fra en ukalibreret RSSI ved 1 m er alle for store, og så lander alt i midten.
     Point p;
-    bool   located = count >= MIN_ANCHORS && estimate(pos, dist, count, boxMin, boxMax, p);
+    bool   located = count >= MIN_ANCHORS && estimateRssi(pos, rssi, count, pathLossN, boxMin, boxMax, p);
     String hex     = idToHex(t.id);
 
     // watch: RSSI og afstand fra hvert anker. Vises også med kun ét anker (bruges til kalibrering)

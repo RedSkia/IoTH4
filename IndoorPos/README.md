@@ -12,7 +12,7 @@ Virker med **2 ankre** (position på en linje) og **3 eller flere** (position i 
 | Start | `src/main.cpp` | Samme program på alle boards. Vælger rollen ud fra det, der er skrevet i Serial Monitor |
 | Ankre | `src/anchor/` | Sniffer wi-fi-pakker, beregner gennemsnitlig RSSI pr. enhed, sender til gatewayen med ESP-NOW |
 | Gateway | `src/gateway/` | Finder ankrene, modtager RSSI, beregner (x, y), sender til MQTT med TLS |
-| Matematik | `lib/positioning/` | RSSI → afstand, trilateration og position på en linje. Uden Arduino, så den kan testes og genbruges |
+| Matematik | `lib/positioning/` | Position direkte ud fra RSSI-forskellene, RSSI → afstand og ankrenes ring. Uden Arduino, så den kan testes og genbruges |
 | Beskeder | `include/protocol.h` | Hello fra gateway, hello fra anker, måling |
 | Web | `web/` | Lokalt kort med ruter, heatmap og tidslinje for en valgfri gruppe. Henter fra brokerens log og MQTT. Se [web/README.md](web/README.md) |
 
@@ -82,6 +82,10 @@ Alt gemmes i gatewayens flash. Når der er enheder på watch-listen, bliver alle
 
 ## Kalibrering
 Afstanden beregnes med `d = 10^((a − RSSI) / (10 · n))`, hvor `a` er RSSI ved 1 m.
+
+**Positionen bruger kun `n`.** Gatewayen ser på, hvor meget stærkere ét anker hører mobilen end de andre, ikke på selve afstandene. Mobilens sendestyrke (og dermed `a`) er derfor ligegyldig for positionen: en mobil, der sender svagere, eller en anden model giver samme position. `a` bruges kun til de afstande, der vises med `watch`.
+- Bliver positionerne i midten og når aldrig ud til hjørnerne: sænk `n` (fx `calib -55 2`).
+- Klæber de til kanterne: hæv `n`.
 1. Skriv `watch <jeres mobil>` på gatewayen. Nu vises RSSI fra hvert anker.
 2. Hold mobilen 1 m fra A1 i ½ minut. Gennemsnittet af A1's dBm er `a`.
 3. Hold den 4 m fra A1. Regn `n = (a − RSSI) / (10 · log10(4))` ud, dvs. `n = (a − RSSI) / 6`.
@@ -117,8 +121,8 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 ## Indstillinger (`include/config.h`)
 | Navn | Standard | Betyder |
 |---|---|---|
-| `RSSI_AT_1M` | −45 | Startværdi. Ændres med `calib` på gatewayen |
-| `PATH_LOSS_EXPONENT` | 2.5 | Startværdi. Ændres med `calib` på gatewayen |
+| `RSSI_AT_1M` | −45 | Startværdi. Ændres med `calib` på gatewayen. Bruges kun til afstandene i `watch`, ikke til positionen |
+| `PATH_LOSS_EXPONENT` | 2.5 | Startværdi. Ændres med `calib` på gatewayen. Lavere = positionerne spredes mere ud mod hjørnerne |
 | `RSSI_SMOOTHING` | 0.5 | Udglatning af RSSI. Lavere = roligere, men langsommere |
 | `RSSI_MIN` | −90 | Svagere pakker ignoreres |
 | `DEFAULT_ANCHORS` | 4 | Antal ankre, indtil der er skrevet `anchors <n>` på gatewayen |
@@ -143,6 +147,7 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 | `no room for more encrypted anchors` | For mange krypterede ankre. Sæt `ESPNOW_ENCRYPT = false` |
 | `MQTT error 4/5` | Forkert MQTT-login |
 | Positionen hopper meget | Normalt for RSSI. Kalibrér igen, og hold ankrene i samme højde med fri antenne |
+| Positionen bliver i midten, også i et hjørne | Hold mobilen 20 cm fra et anker i ½ minut med `watch`. Det anker skal være mindst 10 dB stærkere end de andre. Er det ikke, er det radioen: løft ankrene op fra bordet og væk fra metal og kroppe, og hold mobilen fri i hånden. Er det, så sænk `n` med `calib` |
 
 ## Udskiftning og udbygning
 - **Flere eller færre ankre:** skriv fx `anchors 5` på gatewayen, og giv det nye anker et nummer. Ingen upload.
