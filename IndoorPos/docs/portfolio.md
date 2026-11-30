@@ -40,8 +40,15 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Fra 2 til mange ankre | 2 ankre giver positionen på linjen mellem dem, 3+ giver (x, y). Står alle på én linje, bruges de to nærmeste |
 | Ankrene finder selv gatewayen | Gatewayen siger "her er jeg", og ankrene svarer med nummer og position. Ingen MAC-adresser at skrive ind |
 | Ét program til alle boards | Rollen skrives i Serial Monitor og gemmes i boardet. Kun én ting at uploade |
-| Automatisk opstilling | Man skriver kun antal ankre og afstand i config. Ankrene får et nummer og stilles altid med uret rundt, så positionen regnes ud automatisk |
+| Automatisk opstilling | Man skriver kun antal ankre og afstand på gatewayen (`anchors 4`, `spacing 4`). Ankrene får et nummer og stilles altid med uret rundt, så positionen regnes ud automatisk |
+| Indstillinger gemmes i gatewayens flash | Opstilling, kalibrering og watch-liste kan ændres i Serial Monitor uden ny upload. Det gør det hurtigt at flytte opstillingen og prøve nye værdier |
 | Kryptering kan slås fra | ESP32 kan højst have ca. 7 krypterede forbindelser. Skal der bruges flere ankre, kan krypteringen slås fra |
+| Anker fjernes efter 30 s uden lyd | Et slukket anker må ikke give en gammel måling. Gatewayen regner videre med resten, og ankeret kommer selv med igen |
+| Kalibrering med `calib` | `a` (RSSI ved 1 m) og `n` måles i lokalet og skrives direkte på gatewayen. Med `watch` vises RSSI og afstand fra hvert anker, så tallene kan aflæses |
+| Udglatning af RSSI (`RSSI_SMOOTHING` = 0,5) | RSSI svinger meget. Hver ny måling flytter kun værdien halvvejs, så positionen bliver roligere |
+| Robust beregning (vægtet Gauss-Newton) | Nære ankre vægter mest, fordi deres afstand er mest præcis. Beregningen starter i et vægtet midtpunkt og holdes inden for området, så én dårlig måling ikke trækker positionen ud til kanten |
+| `watch`: følg kun udvalgte mobiler | Til test og kalibrering. Andre enheder smides væk med det samme og sendes ikke til MQTT |
+| Web-kort på egen computer (PR #1) | Viser ruter, heatmap og tidslinje ud fra MQTT-dataene. Kører kun på `localhost`. Gatewayen sender opstillingen på `elever/<bruger>/anchors`, så kortet kan tegne ankrene |
 
 ## Persondata (GDPR)
 
@@ -60,6 +67,8 @@ Kilde: Martin m.fl., A Study of MAC Address Randomization in Mobile Devices, htt
 | Gatewayen glemmer enheder efter 1 minut | Ingen lange historikker på enheden |
 | Saltet kan skiftes | Gamle id'er kan ikke kobles til nye |
 | Kun id, tid og (x, y) sendes | Ikke mere end formålet kræver |
+| `watch`-liste på gatewayen | Under test spores kun vores egne mobiler. Alle andres målinger smides væk med det samme |
+| MAC i `watch` hashes på gatewayen | Gatewayen laver samme hash som ankeret (`device_id.h`), og den rå MAC slettes fra hukommelsen bagefter |
 
 Bemærk: en hash med salt er **pseudonymisering**, ikke anonymisering. Den, der kender saltet, kan stadig genkende en kendt MAC. Data skal derfor stadig behandles som persondata.
 
@@ -69,13 +78,18 @@ Bemærk: en hash med salt er **pseudonymisering**, ikke anonymisering. Den, der 
 | Anker → gateway | ESP-NOW krypteret med PMK/LMK. Hello-beskederne er ukrypterede, men indeholder kun ankerets nummer og position |
 | Gateway → server | TLS med lærerens CA-certifikat og login |
 | Server | Kun brugere med login. ACL'en giver os kun adgang til `elever/<bruger>/` |
+| Web-kort (PR #1) | Kører på egen computer og svarer kun på `localhost`, så andre på nettet ikke kan åbne det |
 | Koder og nøgler | `secrets.h`, som ikke er i git |
 
 ### Hvor længe skal data gemmes?
 På enhederne højst 1 minut. I databasen kun så længe, statistikken skal bruges, fx til projektets afslutning.
 
 ## Præcision
-Forventning: et par meters nøjagtighed. Vægge, mennesker og mobilens retning påvirker RSSI meget. Resultater fra vores målinger skrives her:
+Forventning: et par meters nøjagtighed. Vægge, mennesker og mobilens retning påvirker RSSI meget.
+
+Testområde: 4 ankre i et kvadrat med 4 m mellem naboerne (27. november). Før brugte vi standardafstanden på 2 m.
+
+Resultater fra vores målinger skrives her:
 
 | Position (sand) | Beregnet | Afvigelse |
 |---|---|---|
