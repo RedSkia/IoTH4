@@ -19,6 +19,7 @@
     <div class="status" id="status" role="status">
       <span class="status-icon" aria-hidden="true">●</span>
       <span class="status-text">Forbinder…</span>
+      <span class="latency" id="latency" hidden></span>
     </div>
     <button class="ghost" id="themeBtn" type="button" title="Skift lyst/mørkt tema">Tema: auto</button>
   </header>
@@ -44,9 +45,9 @@
     </div>
     <label class="select">Udglatning
       <select id="smoothSelect">
-        <option value="1">Ingen</option>
-        <option value="3">Let (3 punkter)</option>
-        <option value="7">Kraftig (7 punkter)</option>
+        <option value="1">Ingen (mest live)</option>
+        <option value="3">Let (3 punkter, ca. 2 s bagud)</option>
+        <option value="7">Kraftig (7 punkter, ca. 6 s bagud)</option>
       </select>
     </label>
     <label class="select" title="Enheder med færre positioner i alt er ofte støj (en mobil, der kun lige kom forbi)">Min. positioner

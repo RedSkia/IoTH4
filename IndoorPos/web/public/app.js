@@ -26,7 +26,7 @@ const state = {
   range: saved('range') || '15m',
   custom: saved('custom') || null,
   view: saved('view') || 'trails',
-  smooth: saved('smooth') || 3,
+  smooth: saved('smooth') || 1,                      // gatewayen udglatter allerede RSSI: ekstra udglatning = mere forsinkelse
   minPoints: saved('minPoints') ?? 10,               // enheder med færre positioner i alt skjules (støj)
   speed: 60,
   playhead: null,                                    // null = følg slutningen af perioden (live)
@@ -906,6 +906,31 @@ $('topicSelect').addEventListener('change', async e => {
   }
 });
 
+// ---------- Hvor live er det? ----------
+// Forsinkelse = nu minus tidspunktet, gatewayen regnede positionen ud (ts, NTP-tid).
+// ts er i hele sekunder (rundet ned), så der trækkes et halvt sekund fra. Medianen af de seneste viser det typiske.
+const delays = [];
+function trackLatency(p) {
+  const now = Date.now() / 1000;
+  const d = now - p.ts - 0.5;
+  if (d < -5 || d > 120) return;                     // gammel historik eller forkert ur: tæller ikke
+  delays.push({ at: now, d });
+  if (delays.length > 40) delays.shift();
+  showLatency();
+}
+function showLatency() {
+  const now = Date.now() / 1000;
+  while (delays.length && now - delays[0].at > 60) delays.shift();
+  const el = $('latency');
+  el.hidden = !delays.length;
+  if (!delays.length) return;
+  const sorted = delays.map(x => x.d).sort((a, b) => a - b);
+  const median = Math.max(0, sorted[Math.floor(sorted.length / 2)]);
+  el.textContent = `ca. ${num(median, 1)} s bagud`;
+  el.title = `Fra gatewayen regnede positionen ud, til den kom frem her (median af de seneste ${sorted.length}). `
+           + 'Hertil kommer ankrenes måleperiode på ca. 2 s, som ikke kan måles herfra.';
+}
+
 // ---------- Historik ----------
 let loadToken = 0, buffered = [];
 async function loadPositions() {
@@ -942,6 +967,7 @@ function start() {
   stream.addEventListener('layout', e => { state.layout = JSON.parse(e.data); scheduleRender(); });
   stream.addEventListener('position', e => {
     const p = JSON.parse(e.data);
+    trackLatency(p);
     if (!state.loaded) buffered.push(p);
     else { addPosition(p); if (!state.playing) scheduleRender(); }
   });
@@ -960,6 +986,7 @@ function start() {
   stream.addEventListener('error', () => showStatus({ connected: false, message: 'Mistet forbindelsen til den lokale server – kører npm start stadig?' }));
 
   setInterval(() => {                                // live: perioden glider, "sidst set" opdateres
+    showLatency();
     if (state.playing) return;
     if (currentRange().live || state.playhead != null) render();
   }, 1000);

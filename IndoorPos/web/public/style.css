@@ -62,6 +62,8 @@ button, select, input { font: inherit; color: inherit; }
 .topic-picker select { min-width: 160px; }
 .status { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); max-width: 55ch; }
 .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.latency { flex: none; color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 8px; border-left: 1px solid var(--border); }
+.latency[hidden] { display: none; }
 .status[data-state="ok"] .status-icon { color: var(--good); }
 .status[data-state="wait"] .status-icon { color: var(--warning); }
 .status[data-state="error"] .status-icon { color: var(--critical); }

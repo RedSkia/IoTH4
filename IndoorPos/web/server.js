@@ -19,7 +19,8 @@ const publicDir = path.join(here, 'public');
 const dataDir   = path.join(here, 'data');
 const demo      = process.argv.includes('--demo');
 const port      = Number(process.env.PORT || 8080);
-const POLL_MS   = 3000;                               // så ofte hentes nye linjer over HTTP
+const POLL_MS        = 1000;                          // så ofte hentes nye linjer over HTTP (kun de nye bytes)
+const POLL_BACKUP_MS = 5000;                          // når MQTT er live: HTTP er kun reserve (fanger tabte beskeder)
 
 // ---------- Indstillinger fra firmwarens filer ----------
 function readFile(name) {
@@ -279,7 +280,13 @@ async function httpAnchors(f) {                       // <topic>/anchors.jsonl: 
   } catch {}
 }
 
-if (useHttp && !demo) setInterval(() => { if (feed) httpPoll(feed); }, POLL_MS);
+let lastPoll = 0;
+if (useHttp && !demo) setInterval(() => {
+  if (!feed) return;
+  if (mqttLive() && !feed.mqttDenied && Date.now() - lastPoll < POLL_BACKUP_MS) return;
+  lastPoll = Date.now();
+  httpPoll(feed);
+}, POLL_MS);
 
 // ---------- MQTT ----------
 let mqttClient = null;
@@ -343,12 +350,12 @@ function describe() {
   const h = f.http, sources = [];
   const live = mqttLive() && !f.mqttDenied;
   if (live) sources.push('mqtt');
-  if (useHttp && h.lastOk && !h.missing && Date.now() - h.lastOk < 4 * POLL_MS) sources.push('http');
+  if (useHttp && h.lastOk && !h.missing && Date.now() - h.lastOk < 3 * POLL_BACKUP_MS) sources.push('http');
 
   let message;
   if (live && sources.includes('http')) message = `Live via MQTT · historik fra ${settings.http}`;
   else if (live)                         message = `Live via MQTT (${settings.host})`;
-  else if (sources.includes('http'))     message = `Live via ${settings.http} (opdateres hvert ${POLL_MS / 1000}. s)`;
+  else if (sources.includes('http'))     message = `Live via ${settings.http} (hentes hvert sekund)`;
   else if (f.mqttDenied && !useHttp)     message = `Ingen læseadgang til ${f.topic} for ${settings.user}`;
   else if (useHttp && h.missing)         message = `Ingen data for ${f.topic} endnu (${fileUrl(f.topic, 'position.jsonl')} findes ikke)`;
   else if (h.error)                      message = `Kan ikke hente fra ${settings.http}: ${h.error}${mqttError ? ` · MQTT-fejl: ${mqttError}` : ''}`;
