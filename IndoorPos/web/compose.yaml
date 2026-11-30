@@ -1,0 +1,23 @@
+# IndoorPos web i Docker: kræver kun Docker, ikke Node og npm.
+#   docker compose up --build    → åbn http://localhost:8080  (stop med Ctrl+C)
+#   docker compose up -d         → kør i baggrunden  (stop med: docker compose down)
+#   docker compose run --rm --service-ports web node server.js --demo    → demo uden hardware og netværk
+# Indstillinger (alle kan udelades) sættes i web/.env eller som miljøvariabler, fx MQTT_TOPIC=marcus.
+services:
+  web:
+    build: .
+    image: indoorpos-web
+    init: true                                       # så Ctrl+C og "docker compose down" stopper med det samme
+    ports:
+      - "127.0.0.1:${PORT:-8080}:${PORT:-8080}"      # kun denne computer: data er persondata
+    volumes:
+      - ../include:/app/include:ro                   # config.h, secrets.h og ca_cert.h læses herfra (kommer ikke med i imaget)
+      - ./data:/app/web/data                         # modtagne positioner gemmes i web/data, som uden Docker
+    environment:
+      PORT: ${PORT:-8080}
+      MQTT_TOPIC: ${MQTT_TOPIC:-}
+      MQTT_USER: ${MQTT_USER:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_HOST: ${MQTT_HOST:-}
+      MQTT_PORT: ${MQTT_PORT:-}
+      HISTORY_URL: ${HISTORY_URL:-}
