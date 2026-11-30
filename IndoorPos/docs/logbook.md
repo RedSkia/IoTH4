@@ -25,3 +25,15 @@ Vi kan nu kalibrere direkte på gatewayen uden at uploade.
 Vi kan vælge kun at følge vores egne mobiler, så alle andre smides væk.
 Gatewayen udglatter nu målingerne, så positionen hopper mindre.
 Vi begyndte på et web-kort, der viser positionerne med ruter og heatmap.
+
+## 30. november 2026
+Web-kortet blev færdigt og kom ind i main (PR #1). Det viser nu også, hvor meget kortet er bagud.
+Vi skrev logbog og portfolio for 27. november (PR #2).
+Vi opdagede, at positionerne endte i midten eller på en kant, aldrig i et hjørne.
+Gatewayen regner nu positionen direkte ud fra forskellen i RSSI mellem ankrene (PR #3). På en rigtig log faldt hoppene fra 1,11 m til 0,50 m.
+Vi gjorde positionen roligere: mindst 3 ankre skal høre mobilen, og udglatningen er blødere (PR #4, ikke i main endnu).
+Gatewayen skriver nu sin kanal i hello, så ankrene ikke stopper på en nabokanal.
+Ankrene skifter kun kanal ved opstart, så en falsk hello ikke kan flytte dem væk under drift.
+Det roligere er kun regnet igennem på computeren med dagens rå målinger. Det er ikke prøvet på boards endnu.
+Web-kortet bruger nu MQTT med TLS som første kilde og brokerens log som fallback (PR #5, ikke i main endnu).
+Web-kortet kan startes med Docker, så man ikke skal installere Node.
