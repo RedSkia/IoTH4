@@ -7,8 +7,9 @@
 // MAC-adresser og kanal skal ikke skrives nogen steder: ankrene finder selv gatewayen.
 
 // ---------- Radiomodel (kalibrér, se README) ----------
-const float RSSI_AT_1M         = -45.0f;             // målt RSSI 1 m fra et anker
+const float RSSI_AT_1M         = -45.0f;             // målt RSSI 1 m fra et anker (kun til afstandene i watch)
 const float PATH_LOSS_EXPONENT = 2.5f;               // 2 = frit rum, 3-4 = indendørs med forhindringer
+                                                     // positionen bruger kun n: lavere = mere ud mod hjørnerne
 const int   RSSI_MIN           = -90;                // svagere pakker ignoreres
 const float RSSI_SMOOTHING     = 0.5f;               // 0-1: lavere = roligere position, men langsommere
 // RSSI_AT_1M og PATH_LOSS_EXPONENT er startværdier. Skriv "calib -55 3" på gatewayen for at

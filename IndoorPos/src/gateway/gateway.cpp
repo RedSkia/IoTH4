@@ -242,7 +242,7 @@ void registerAnchor(const uint8_t* mac, const AnchorHello& hello) {
     a->used = true;
     memcpy(a->mac, mac, 6);
   }
-  bool  ownPos = !isnan(hello.x) && !isnan(hello.y);
+  bool  ownPos = isfinite(hello.x) && isfinite(hello.y);                   // NAN (eller noget ugyldigt) = brug opstillingen
   Point pos    = ownPos ? Point{hello.x, hello.y}                              // egen position
                         : ringPosition(hello.anchorId, ringSize, spacing);     // kun nummer: brug opstillingen
   bool moved = a->id != hello.anchorId || a->pos.x != pos.x || a->pos.y != pos.y;
@@ -401,6 +401,7 @@ void computePositions() {
   }
 
   unsigned long now = millis();
+  bool          warnedNoTime = false;
   for (Tracked& t : tracked) {
     if (!t.used) continue;
     if (now - t.lastSeen > FORGET_MS || !passesFilter(t.id)) {   // dataminimering: glem gamle/ikke-fulgte enheder
@@ -409,18 +410,22 @@ void computePositions() {
     }
 
     Point pos[MAX_ANCHORS];
-    float dist[MAX_ANCHORS];
+    float rssi[MAX_ANCHORS];
+    float dist[MAX_ANCHORS];                         // kun til visning (watch) og kalibrering
     int   used[MAX_ANCHORS];                         // hvilke pladser i anchors[] der er med
     int   count = 0;
     for (int s = 0; s < MAX_ANCHORS; s++) {
       if (!anchors[s].used || t.seenAt[s] == 0 || now - t.seenAt[s] > STALE_MS) continue;
       pos[count]  = anchors[s].pos;
+      rssi[count] = t.rssi[s];
       dist[count] = rssiToDistance(t.rssi[s], rssiAt1m, pathLossN);
       used[count] = s;
       count++;
     }
+    // Positionen regnes direkte ud fra RSSI-forskellene (se positioning.h), ikke ud fra afstandene.
+    // Afstande fra en ukalibreret RSSI ved 1 m er alle for store, og så lander alt i midten.
     Point p;
-    bool   located = count >= MIN_ANCHORS && estimate(pos, dist, count, boxMin, boxMax, p);
+    bool   located = count >= MIN_ANCHORS && estimateRssi(pos, rssi, count, pathLossN, boxMin, boxMax, p);
     String hex     = idToHex(t.id);
 
     // watch: RSSI og afstand fra hvert anker. Vises også med kun ét anker (bruges til kalibrering)
@@ -435,8 +440,9 @@ void computePositions() {
 
     time_t ts = time(nullptr);
     if (ts < 1700000000) {                           // tiden er ikke hentet (NTP) endnu: ingen 1970-data
-      if (!consoleBusy()) Serial.println("No valid time yet - position not published");
-      return;
+      if (!warnedNoTime && !consoleBusy()) Serial.println("No valid time yet - position not published");
+      warnedNoTime = true;
+      continue;                                      // de andre enheder skal stadig ryddes op og vises
     }
     char clock[32];
     timeText(clock, sizeof(clock), ts);
