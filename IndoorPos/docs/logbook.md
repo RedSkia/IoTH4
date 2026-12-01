@@ -48,3 +48,10 @@ Heatmappet viser, hvor enhederne har været mest de seneste 5 minutter. Man skif
 Vi gennemgik hele koden og fjernede det, der stod to gange, så hver ting kun står ét sted.
 Vi fjernede den gamle metode, der regnede afstande ud først, fordi gatewayen ikke bruger den mere.
 Firmwaren bygger, og web-kortet virker. Sense HAT-programmet er testet på computeren, men ikke på en rigtig Pi endnu.
+Vi satte vores egen Raspberry Pi 4 op som server, så vi ikke er afhængige af lærerens: Mosquitto med TLS og login på port 8883 og vores eget CA-certifikat (PR #7).
+Første certifikat manglede en keyUsage-udvidelse, som Python 3.13 kræver. Node og ESP32 var ligeglade, men Sense HAT-programmet ville have afvist det. Vi lavede det om med de rigtige udvidelser.
+Pi'en gemmer nu alle MQTT-beskeder i filer sorteret efter topic, fx `elever/hjaltemarcus/position.jsonl`, og viser dem over HTTP på port 8080 ligesom lærerens log. Så virker web-kortets historik og fallback også med vores egen server.
+Pi'en henter selv den nyeste kode fra GitHub hvert 2. minut og genstarter det, der er ændret.
+Sense HAT-programmet kører nu som en service på Pi'en og starter ved boot. Det er testet på den rigtige Pi: det forbinder til MQTT og tegner ankrene på LED'erne.
+Web-kortet kører også på Pi'en, bag et kodeord i nginx, så det kan ses fra alle computere på netværket: http://hjaltemarcus.local:3000.
+Pi'en kunne ikke slå sit eget navn hjaltemarcus.local op, så det står nu i /etc/hosts.
