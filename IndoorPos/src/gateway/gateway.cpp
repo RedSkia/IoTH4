@@ -52,20 +52,12 @@ public:
   }
 };
 
-class BroadcastPeer : public ESP_NOW_Peer {          // til "hello" til alle
-public:
-  BroadcastPeer() : ESP_NOW_Peer(ESP_NOW.BROADCAST_ADDR, 0, WIFI_IF_STA, nullptr) {}
-  bool begin() { return add(); }
-  bool sendBytes(const void* data, int len) { return send((const uint8_t*)data, len) == (size_t)len; }
-};
-
 void onUnknownSender(const esp_now_recv_info_t* info, const uint8_t* data, int len, void* arg) {
   enqueue(info->src_addr, data, len, false);
 }
 
-BroadcastPeer broadcast;
-uint32_t      group = 0;                             // vores gruppe (hash af MQTT_USER)
-bool          anchorsChanged = true;                 // ankerlisten skal sendes til MQTT (web-kortet)
+uint32_t group = 0;                                  // vores gruppe (hash af MQTT_USER)
+bool     anchorsChanged = true;                      // ankerlisten skal sendes til MQTT (web-kortet)
 
 // ---------- Enheder vi kender lige nu ----------
 const int MAX_TRACKED = 64;
@@ -79,6 +71,11 @@ struct Tracked {
 };
 
 Tracked tracked[MAX_TRACKED];
+
+// true = ankeret på denne plads har hørt enheden for nylig (målingen kan bruges)
+bool fresh(const Tracked& t, int slot, unsigned long now) {
+  return t.seenAt[slot] != 0 && now - t.seenAt[slot] <= STALE_MS;
+}
 
 Tracked* findOrAdd(const uint8_t* id) {
   Tracked* freeSlot = nullptr;
@@ -210,6 +207,12 @@ Anchor* findAnchor(const uint8_t* mac) {
   return nullptr;
 }
 
+Anchor* anchorWithId(int id) {
+  for (Anchor& a : anchors)
+    if (a.used && a.id == id) return &a;
+  return nullptr;
+}
+
 void forgetAnchor(Anchor& a) {
   int slot = &a - anchors;
   for (Tracked& t : tracked) t.seenAt[slot] = 0;    // dens gamle målinger bruges ikke mere
@@ -323,8 +326,7 @@ void publishAnchors() {
   String json = String("{\"count\":") + ringSize + ",\"spacing\":" + String(spacing, 2) + ",\"anchors\":[";
   bool first = true;
   for (int id = 1; id <= ringSize; id++) {
-    Anchor* found = nullptr;
-    for (Anchor& a : anchors) if (a.used && a.id == id) found = &a;
+    Anchor* found = anchorWithId(id);
     if (found) addAnchorJson(json, first, id, found->pos, true, found->ownPos);
     else       addAnchorJson(json, first, id, ringPosition(id, ringSize, spacing), false, false);
   }
@@ -355,9 +357,9 @@ void handleMeasurement(Anchor& anchor, const Measurement& m) {
 
   int slot = &anchor - anchors;
   Tracked* t = findOrAdd(m.deviceId);
-  bool fresh = t->seenAt[slot] != 0 && millis() - t->seenAt[slot] <= STALE_MS;
-  t->rssi[slot]   = fresh ? t->rssi[slot] + RSSI_SMOOTHING * (m.rssi - t->rssi[slot])   // udglat støj
-                          : m.rssi;                                                     // første måling
+  t->rssi[slot]   = fresh(*t, slot, millis())
+                  ? t->rssi[slot] + RSSI_SMOOTHING * (m.rssi - t->rssi[slot])   // udglat støj
+                  : m.rssi;                                                     // første måling
   t->seenAt[slot] = millis();
   t->lastSeen     = millis();
 
@@ -421,7 +423,7 @@ void computePositions() {
     int   used[MAX_ANCHORS];                         // hvilke pladser i anchors[] der er med
     int   count = 0;
     for (int s = 0; s < MAX_ANCHORS; s++) {
-      if (!anchors[s].used || t.seenAt[s] == 0 || now - t.seenAt[s] > STALE_MS) continue;
+      if (!anchors[s].used || !fresh(t, s, now)) continue;
       pos[count]  = anchors[s].pos;
       rssi[count] = t.rssi[s];
       dist[count] = rssiToDistance(t.rssi[s], rssiAt1m, pathLossN);
@@ -485,8 +487,8 @@ void printDevices() {
     Serial.printf("  %s ", idToHex(t.id).c_str());
     for (int s = 0; s < MAX_ANCHORS; s++) {
       if (!anchors[s].used) continue;
-      if (t.seenAt[s] == 0 || now - t.seenAt[s] > STALE_MS) Serial.printf(" A%d   -- |", anchors[s].id);
-      else                                                 Serial.printf(" A%d %4.0f |", anchors[s].id, t.rssi[s]);
+      if (fresh(t, s, now)) Serial.printf(" A%d %4.0f |", anchors[s].id, t.rssi[s]);
+      else                  Serial.printf(" A%d   -- |", anchors[s].id);
     }
     Serial.printf("  last seen %lu s ago\n", (now - t.lastSeen) / 1000);
     shown++;
@@ -517,6 +519,14 @@ bool isHex(const char* s) {
   return true;
 }
 
+void parseHex(const char* text, uint8_t* out, int bytes) {   // "aabb…" → bytes (tjek isHex og længden først)
+  for (int i = 0; i < bytes; i++) {
+    unsigned int v;
+    sscanf(text + i * 2, "%2x", &v);
+    out[i] = v;
+  }
+}
+
 // Finder et fuldt id ud fra det, der er skrevet:
 //   en MAC (aa:bb:cc:dd:ee:ff, aa-bb-.. eller aabbccddeeff) → samme hash som ankeret laver
 //   et helt id (16 tegn)
@@ -537,11 +547,7 @@ bool resolveDevice(const char* text, uint8_t* out) {
   size_t len = strlen(text);
   if (len == 12 && isHex(text)) {                    // MAC uden skilletegn (aabbccddeeff)
     uint8_t mac[6];
-    for (int i = 0; i < 6; i++) {
-      unsigned int v;
-      sscanf(text + i * 2, "%2x", &v);
-      mac[i] = v;
-    }
+    parseHex(text, mac, 6);
     deviceIdFromMac(mac, out);
     memset(mac, 0, sizeof(mac));
     return true;
@@ -551,11 +557,7 @@ bool resolveDevice(const char* text, uint8_t* out) {
     return false;
   }
   if (len == DEVICE_ID_BYTES * 2) {                  // helt id
-    for (int i = 0; i < DEVICE_ID_BYTES; i++) {
-      unsigned int v;
-      sscanf(text + i * 2, "%2x", &v);
-      out[i] = v;
-    }
+    parseHex(text, out, DEVICE_ID_BYTES);
     return true;
   }
 
@@ -587,11 +589,10 @@ void printList() {
   printLayout();
   for (int id = 1; id <= ringSize; id++) {           // hvor hvert anker skal stå, og om det er med
     Point p = ringPosition(id, ringSize, spacing);
-    Anchor* found = nullptr;
-    for (Anchor& a : anchors) if (a.used && a.id == id) found = &a;
-    if (!found)            Serial.printf("  A%d  (%.2f, %.2f)  missing\n", id, p.x, p.y);
+    Anchor* found = anchorWithId(id);
+    if (!found)             Serial.printf("  A%d  (%.2f, %.2f)  missing\n", id, p.x, p.y);
     else if (found->ownPos) Serial.printf("  A%d  (%.2f, %.2f)  online, own position\n", id, found->pos.x, found->pos.y);
-    else                   Serial.printf("  A%d  (%.2f, %.2f)  online\n", id, p.x, p.y);
+    else                    Serial.printf("  A%d  (%.2f, %.2f)  online\n", id, p.x, p.y);
   }
   for (Anchor& a : anchors)                          // ankre uden for ringen (højere nummer)
     if (a.used && a.id > ringSize)
@@ -750,12 +751,7 @@ void setup() {
   topicAnchors  = String("elever/") + MQTT_USER + "/anchors";
   connectMqtt();
 
-  if (!ESP_NOW.begin(ESPNOW_PMK) || !broadcast.begin()) {
-    Serial.println("ESP-NOW error - restarting");
-    delay(1000);
-    ESP.restart();
-  }
-  ESP_NOW.onNewPeer(onUnknownSender, nullptr);
+  startEspNow(onUnknownSender);
   Serial.println("Waiting for anchors");
 }
 
@@ -771,7 +767,7 @@ void loop() {
   if (millis() - lastHello >= GATEWAY_HELLO_MS) {    // "her er jeg" til ankre, der leder
     lastHello = millis();
     GatewayHello hello = {PROTOCOL_VERSION, MSG_GATEWAY_HELLO, group, (uint8_t)WiFi.channel()};
-    broadcast.sendBytes(&hello, sizeof(hello));
+    sendToAll(&hello, sizeof(hello));
   }
 
   static unsigned long lastCompute = 0;

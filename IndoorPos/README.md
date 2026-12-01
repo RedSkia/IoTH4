@@ -15,6 +15,7 @@ Virker med **2 ankre** (position på en linje) og **3 eller flere** (position i 
 | Matematik | `lib/positioning/` | Position direkte ud fra RSSI-forskellene, RSSI → afstand og ankrenes ring. Uden Arduino, så den kan testes og genbruges |
 | Beskeder | `include/protocol.h` | Hello fra gateway, hello fra anker, måling |
 | Web | `web/` | Lokalt kort med ruter, heatmap og tidslinje for en valgfri gruppe. Abonnerer direkte på MQTT over TLS, med brokerens log som fallback. Startes med Docker eller Node. Se [web/README.md](web/README.md) |
+| Sense HAT | `pi/sensehat.py` | Positionerne på en Raspberry Pi med Sense HAT (8×8 LED'er). Se [Sense HAT](#sense-hat-raspberry-pi) |
 
 **Dataflow:** mobil → (wi-fi-pakke) → anker → (ESP-NOW) → gateway → (MQTT, TLS) → wilsons.local → database.
 
@@ -159,8 +160,22 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 - **ESP-MESH i stedet for ESP-NOW:** kun afsendelsen i ankeret og modtagelsen i gatewayen skal skiftes.
 - **Anden server:** `connectMqtt()` og `publish` i gatewayen er det eneste, der kender MQTT.
 
+## Sense HAT (Raspberry Pi)
+Viser positionerne på de 8×8 LED'er. Abonnerer på MQTT ligesom web-kortet, og arealet (rektanglet om ankrene) fylder hele skærmen med A1 øverst til venstre.
+- **Live:** hver enhed er én prik i sin egen farve, i samme rækkefølge som web-kortet (blå, orange, grøn …). Flere end 8 enheder bliver grå.
+- **Heatmap:** hvor enhederne har været mest de seneste 5 min (lys = meget).
+- **Joystick ind:** skift mellem de to. Ankrene er svage hvide prikker.
+- Enheder med under 10 positioner (støj) vises ikke, ligesom på web-kortet.
+
+```
+sudo apt install sense-hat python3-paho-mqtt
+git clone <repo> && cd IndoorPos        # og læg include/secrets.h ind, som på computeren
+python3 pi/sensehat.py                  # elever/<MQTT_USER>, eller fx: python3 pi/sensehat.py marcus
+```
+Pi'en skal være på et netværk, hvor `wilsons.local` kan nås. Sidder skærmen forkert i forhold til lokalet: ret `ROTATION` øverst i filen.
+
 ## Test
-Matematikken testes på computeren med 2, 3, 4, 6 og 9 ankre:
+Matematikken testes på computeren med 2, 3, 4 og 6 ankre:
 ```
 g++ -std=c++17 -I lib/positioning hosttest/test_positioning.cpp lib/positioning/positioning.cpp -o hosttest/run
 ./hosttest/run

@@ -37,3 +37,14 @@ Ankrene skifter kun kanal ved opstart, så en falsk hello ikke kan flytte dem v�
 Det roligere er kun regnet igennem på computeren med dagens rå målinger. Det er ikke prøvet på boards endnu.
 Web-kortet bruger nu MQTT med TLS som første kilde og brokerens log som fallback (PR #5, ikke i main endnu).
 Web-kortet kan startes med Docker, så man ikke skal installere Node.
+Vi testede med `calib -55 1.2`, og det virker super godt: positionen når nu ud i hjørnerne.
+
+## 1. december 2026
+Vi undersøgte, om positionerne også kan vises på en Raspberry Pi med Sense HAT (8×8 LED'er).
+Vi valgte Python, fordi Sense HAT-biblioteket følger med Raspberry Pi OS, og det hele kan stå i én fil.
+Pi'en abonnerer på MQTT ligesom web-kortet, så positionerne kommer frem med det samme.
+Live-visningen viser hver enhed som én prik i sin egen farve, i samme rækkefølge som på web-kortet.
+Heatmappet viser, hvor enhederne har været mest de seneste 5 minutter. Man skifter med joysticket.
+Vi gennemgik hele koden og fjernede det, der stod to gange, så hver ting kun står ét sted.
+Vi fjernede den gamle metode, der regnede afstande ud først, fordi gatewayen ikke bruger den mere.
+Firmwaren bygger, og web-kortet virker. Sense HAT-programmet er testet på computeren, men ikke på en rigtig Pi endnu.

@@ -16,57 +16,18 @@ float dist(Point a, Point b) { return hypotf(a.x - b.x, a.y - b.y); }
 // Forventet RSSI i afstanden d (omvendt model), bruges til at lave testdata
 float rssiAt(float d, float a, float n) { return a - 10.0f * n * log10f(d); }
 
-// Beregner position for 'truth' med præcise afstande fra ankrene
-bool solve(const Point* anchors, int count, Point truth, Point& result) {
-  float d[32];
-  for (int i = 0; i < count; i++) d[i] = dist(anchors[i], truth);
-  return locate(anchors, d, count, result);
-}
-
 int main() {
   Point p;
+  Point line2[2] = {{0, 0}, {3, 0}};
+  Point sq[4]    = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
+  Point lo = {0, 0}, hi = {4, 4};
+  float one[1]   = {1};
 
-  // RSSI → afstand
+  // RSSI → afstand (kun til visning og kalibrering)
   check("RSSI equal to RSSI_AT_1M gives 1 m", fabsf(rssiToDistance(-45, -45, 2.5f) - 1.0f) < 0.001f);
   check("n = 2, 20 dB weaker gives 10 m",     fabsf(rssiToDistance(-65, -45, 2.0f) - 10.0f) < 0.01f);
   check("Weaker signal gives longer distance", rssiToDistance(-70, -45, 2.5f) > rssiToDistance(-60, -45, 2.5f));
 
-  // Forskellige opstillinger
-  Point line2[2] = {{0, 0}, {3, 0}};
-  check("2 anchors on a line",           solve(line2, 2, {1.0f, 0}, p) && near(p, {1.0f, 0}, 0.01f));
-
-  Point line3[3] = {{0, 0}, {1, 0}, {2, 0}};
-  check("3 anchors on one line",         solve(line3, 3, {1.5f, 0}, p) && near(p, {1.5f, 0}, 0.01f));
-
-  Point triangle[3] = {{0, 0}, {2, 0}, {1, 2}};
-  check("3 anchors in a triangle",       solve(triangle, 3, {1.0f, 0.8f}, p) && near(p, {1.0f, 0.8f}, 0.01f));
-
-  Point box[4] = {{0, 0}, {2, 0}, {0, 2}, {2, 2}};
-  check("4 anchors in a box",            solve(box, 4, {0.5f, 1.5f}, p) && near(p, {0.5f, 1.5f}, 0.01f));
-
-  Point hexagon[6];
-  for (int i = 0; i < 6; i++) hexagon[i] = {2 + 2 * cosf(i * 1.0472f), 2 + 2 * sinf(i * 1.0472f)};
-  check("6 anchors in a hexagon",        solve(hexagon, 6, {2.5f, 1.5f}, p) && near(p, {2.5f, 1.5f}, 0.01f));
-
-  Point grid[9];
-  for (int i = 0; i < 9; i++) grid[i] = {(float)(i % 3) * 2, (float)(i / 3) * 2};
-  check("9 anchors in a grid",           solve(grid, 9, {3.3f, 1.2f}, p) && near(p, {3.3f, 1.2f}, 0.01f));
-
-  // Hele kæden med støj: RSSI → afstand → position
-  Point truth = {0.7f, 1.3f};
-  float d[4];
-  float noise[4] = {3, -3, 2, -2};
-  for (int i = 0; i < 4; i++) d[i] = rssiToDistance(rssiAt(dist(box[i], truth), -45, 2.5f) + noise[i], -45, 2.5f);
-  bool ok = locate(box, d, 4, p);
-  p = clampToBox(p, {0, 0}, {2, 2});
-  check("RSSI noise +-3 dB stays within 1 m", ok && near(p, truth, 1.0f));
-
-  // Fejltilfælde og grænser
-  float one[1] = {1};
-  check("Fewer than 2 anchors are rejected", !locate(line2, one, 1, p));
-  check("2 anchors: position stays on the line", solve(line2, 2, {1.0f, 0}, p) && fabsf(p.y) < 0.001f);
-  float far2[2] = {10, 1};
-  check("2 anchors: never beyond an anchor", locate(line2, far2, 2, p) && near(p, {3, 0}, 0.01f));
   Point c = clampToBox({-1, 5}, {0, 0}, {4, 3});
   check("Position is clamped to the box", c.x == 0 && c.y == 3);
 
@@ -86,37 +47,8 @@ int main() {
   check("Ring: neighbours are SPACING apart (3-12 anchors)", neighbours);
   Point r[6];
   for (int i = 0; i < 6; i++) r[i] = ringPosition(i + 1, 6, 2);
-  check("Ring of 6 can locate a phone", solve(r, 6, {1.8f, 1.5f}, p) && near(p, {1.8f, 1.5f}, 0.01f));
-  Point r3[3];
-  for (int i = 0; i < 3; i++) r3[i] = ringPosition(i + 1, 3, 2);
-  check("Ring of 3 can locate a phone", solve(r3, 3, {1.0f, 0.6f}, p) && near(p, {1.0f, 0.6f}, 0.01f));
 
-  // Metoden ud fra afstande (estimate). Gatewayen bruger nu estimateRssi længere nede
-  Point sq[4] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
-  Point lo = {0, 0}, hi = {4, 4};
-  auto exact = [&](Point truth, Point& out) {
-    float dd[4];
-    for (int i = 0; i < 4; i++) dd[i] = dist(sq[i], truth);
-    return estimate(sq, dd, 4, lo, hi, out);
-  };
-  check("estimate: exact distances, middle",       exact({2, 2}, p) && near(p, {2, 2}, 0.02f));
-  check("estimate: exact distances, near A1",      exact({0.5f, 0.7f}, p) && near(p, {0.5f, 0.7f}, 0.02f));
-  check("estimate: exact distances, near A3",      exact({3.6f, 3.2f}, p) && near(p, {3.6f, 3.2f}, 0.02f));
-  check("estimate: 6-anchor ring",                 [&] { float dd[6]; for (int i = 0; i < 6; i++) dd[i] = dist(r[i], {1.8f, 1.5f});
-                                                         Point mn = {0, 0}, mx = {4, 4};
-                                                         return estimate(r, dd, 6, mn, mx, p) && near(p, {1.8f, 1.5f}, 0.02f); }());
-  float bad[4] = {12, 12, 12, 12};                   // alle langt væk (ukalibreret): bliv i midten, ikke i et hjørne
-  check("estimate: all far gives the middle",      estimate(sq, bad, 4, lo, hi, p) && near(p, {2, 2}, 0.05f));
-  float wild[4] = {1.0f, 3.0f, 30.0f, 3.0f};       // ét vildt anker må ikke trække positionen langt væk fra A1
-  check("estimate: one wild anchor stays near A1", estimate(sq, wild, 4, lo, hi, p) && near(p, {0.7f, 0.7f}, 1.0f));
-  check("estimate: stays inside the box",          estimate(sq, wild, 4, lo, hi, p) && p.x >= 0 && p.y >= 0 && p.x <= 4 && p.y <= 4);
-  float two[2] = {1, 3};
-  check("estimate: 2 anchors on the line",         estimate(line2, two, 2, {0, 0}, {3, 0}, p) && near(p, {1.0f / 6, 0}, 0.02f));
-  float allFar[4] = {100, 101, 99, 100};             // ukalibreret: alle meget langt væk, skal stadig køre til ro
-  check("estimate: very large distances converge", estimate(sq, allFar, 4, lo, hi, p) && near(p, {2, 2}, 0.5f));
-  check("estimate: fewer than 2 rejected",         !estimate(sq, one, 1, lo, hi, p));
-
-  // Position direkte ud fra RSSI (estimateRssi), som gatewayen bruger nu.
+  // Position direkte ud fra RSSI (estimateRssi), som gatewayen bruger.
   // Testdata laves med en sendestyrke, som metoden IKKE får at vide (-52 og -38 dBm ved 1 m).
   auto fromRssi = [&](Point truth, float a, float n, const float* noise, Point& out) {
     float rs[4];

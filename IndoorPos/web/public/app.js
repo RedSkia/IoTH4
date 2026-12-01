@@ -42,14 +42,9 @@ const num = (n, d = 2) => {
   return r.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d });
 };
 const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
-function clock(ts, withDate = false) {
+function clock(ts, withDate = false, seconds = true) {
   const d = new Date(ts * 1000);
-  const t = d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  return withDate ? `${d.toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })} ${t}` : t;
-}
-function shortClock(ts, withDate) {
-  const d = new Date(ts * 1000);
-  const t = d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+  const t = d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit', ...(seconds && { second: '2-digit' }) });
   return withDate ? `${d.toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })} ${t}` : t;
 }
 function duration(s) {
@@ -60,6 +55,12 @@ function duration(s) {
 }
 function ago(s) { return s < 5 ? 'lige nu' : `${duration(s)} siden`; }
 const deviceName = id => state.names[id] || id.slice(0, 6);
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
 
 // ---------- Farver (læses fra CSS, så tema og farver styres ét sted) ----------
 let colors;
@@ -226,14 +227,7 @@ function boxOf(a) {
 }
 
 // ---------- Kortets geometri ----------
-function anchorBox() {
-  const a = shownLayout?.anchors || [];
-  if (!a.length) return null;
-  return {
-    minX: Math.min(...a.map(p => p.x)), maxX: Math.max(...a.map(p => p.x)),
-    minY: Math.min(...a.map(p => p.y)), maxY: Math.max(...a.map(p => p.y)),
-  };
-}
+const anchorBox = () => (shownLayout?.anchors?.length ? boxOf(shownLayout.anchors) : null);
 function niceStep(raw, steps = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50]) {
   return steps.find(s => s >= raw) ?? steps.at(-1);
 }
@@ -474,7 +468,7 @@ function drawTimeline(range, t) {
   for (let k = 0; k <= ticks; k++) {
     const ts = range.from + (range.to - range.from) * k / ticks;
     ctx.textAlign = k === 0 ? 'left' : k === ticks ? 'right' : 'center';
-    ctx.fillText(shortClock(ts, withDate), tx(ts), H);
+    ctx.fillText(clock(ts, withDate, false), tx(ts), H);
   }
 
   // Tidspunktet
@@ -490,7 +484,7 @@ function renderSide(range, t, series) {
   let active = 0;
   for (const [, list] of series) if (list.length && t - list.at(-1).ts <= ACTIVE_S) active++;
   $('statActive').textContent = active;
-  $('statActive').previousElementSibling.textContent = state.playhead == null && range.live ? 'Aktive nu' : `Aktive kl. ${shortClock(t)}`;
+  $('statActive').previousElementSibling.textContent = state.playhead == null && range.live ? 'Aktive nu' : `Aktive kl. ${clock(t, false, false)}`;
   let count = 0;
   for (const list of series.values()) count += list.length;
   $('statCount').textContent = count.toLocaleString('da-DK');
@@ -504,19 +498,17 @@ function renderSide(range, t, series) {
   // Opstilling
   if (L) {
     $('layoutSource').textContent = {
-      gateway:  `Meldt af gatewayen${L.updated ? ` kl. ${shortClock(L.updated, !sameDay(L.updated, Date.now() / 1000))}` : ''}: ${L.count} ankre${L.spacing ? `, ${num(L.spacing)} m mellem naboer` : ''}.`,
+      gateway:  `Meldt af gatewayen${L.updated ? ` kl. ${clock(L.updated, !sameDay(L.updated, Date.now() / 1000), false)}` : ''}: ${L.count} ankre${L.spacing ? `, ${num(L.spacing)} m mellem naboer` : ''}.`,
       estimate: `Gatewayen har ikke meldt opstillingen. Arealet er skønnet ud fra positionerne, fordi gatewayen holder dem inden for ankrene: ${L.count} ankre (fra config.h) med ca. ${num(L.spacing)} m mellem naboer.`,
       config:   `Gatewayen har ikke meldt opstillingen endnu. Viser startværdien fra config.h: ${L.count} ankre, ${num(L.spacing)} m.`,
     }[L.source];
-    const ul = $('anchorList');
-    ul.replaceChildren(...L.anchors.map(a => {
-      const li = document.createElement('li');
-      const pos = document.createElement('span');
-      pos.textContent = `A${a.id}  (${num(a.x)}, ${num(a.y)})${a.own ? ' · egen position' : ''}`;
-      const st = document.createElement('span');
-      st.className = 'state' + (a.online === true ? ' on' : a.online === false ? ' off' : '');
-      st.textContent = a.online === true ? 'online' : a.online === false ? 'mangler' : L.source === 'estimate' ? 'skønnet' : 'forventet';
-      li.append(pos, st);
+    $('anchorList').replaceChildren(...L.anchors.map(a => {
+      const li = el('li');
+      li.append(
+        el('span', null, `A${a.id}  (${num(a.x)}, ${num(a.y)})${a.own ? ' · egen position' : ''}`),
+        el('span', 'state' + (a.online === true ? ' on' : a.online === false ? ' off' : ''),
+           a.online === true ? 'online' : a.online === false ? 'mangler' : L.source === 'estimate' ? 'skønnet' : 'forventet'),
+      );
       return li;
     }));
   }
@@ -537,22 +529,19 @@ function renderDevices(range, t) {
   $('noiseNote').textContent = noise
     ? `${noise} ${noise === 1 ? 'enhed' : 'enheder'} med under ${state.minPoints} positioner er skjult.` : '';
   if (!ids.length) {
-    const li = document.createElement('li');
-    li.className = 'empty-row';
-    li.textContent = !state.loaded ? 'Henter…'
+    ul.replaceChildren(el('li', 'empty-row', !state.loaded ? 'Henter…'
       : noise ? 'Ingen enheder over grænsen. Sæt "Min. positioner" ned for at se dem.'
-      : 'Ingen enheder endnu. Tjek at mobilen er på wi-fi og har skærmen tændt.';
-    ul.replaceChildren(li);
+      : 'Ingen enheder endnu. Tjek at mobilen er på wi-fi og har skærmen tændt.'));
     return;
   }
   ul.replaceChildren(...ids.map(id => {
     const d = state.devices.get(id);
-    const li = document.createElement('li');
+    const li = el('li');
     li.dataset.id = id;
     li.classList.toggle('off', state.hidden.has(id));
     li.classList.toggle('focus', state.focus === id);
 
-    const box = document.createElement('input');
+    const box = el('input');
     box.type = 'checkbox';
     box.checked = !state.hidden.has(id);
     box.setAttribute('aria-label', `Vis ${deviceName(id)}`);
@@ -562,19 +551,14 @@ function renderDevices(range, t) {
       render();
     });
 
-    const key = document.createElement('span');
-    key.className = 'key';
+    const key = el('span', 'key');
     key.style.background = deviceColor(id);
 
-    const name = document.createElement('span');
-    name.className = 'dev-name' + (state.names[id] ? '' : ' mono');
-    name.textContent = deviceName(id);
-    name.title = `${id} · ${d.total.toLocaleString('da-DK')} positioner i alt${d.slot < 0 ? ' (grå: kun de 8 største enheder får farve)' : ''}`;
+    const name = el('span', 'dev-name' + (state.names[id] ? '' : ' mono'), deviceName(id));
+    name.title = `${id} · ${d.total.toLocaleString('da-DK')} positioner i alt${d.slot < 0 ? ` (grå: kun de ${SLOTS} største enheder får farve)` : ''}`;
     name.addEventListener('dblclick', () => startRename(name, id));
 
-    const meta = document.createElement('span');
-    meta.className = 'dev-meta';
-    meta.textContent = `${(inRange.get(id) || 0).toLocaleString('da-DK')} · ${ago(now - d.last)}`;
+    const meta = el('span', 'dev-meta', `${(inRange.get(id) || 0).toLocaleString('da-DK')} · ${ago(now - d.last)}`);
     meta.title = 'Positioner i perioden · sidst set';
 
     li.append(box, key, name, meta);
@@ -584,7 +568,7 @@ function renderDevices(range, t) {
 
 function startRename(span, id) {
   state.editing = true;
-  const input = document.createElement('input');
+  const input = el('input');
   input.value = state.names[id] || '';
   input.placeholder = id.slice(0, 6);
   input.maxLength = 24;
@@ -609,13 +593,9 @@ function renderTable(range, t) {
   $('tableSub').textContent = rows.length > MAX_TABLE_ROWS
     ? `Viser de nyeste ${MAX_TABLE_ROWS} af ${rows.length.toLocaleString('da-DK')}` : `${rows.length} positioner`;
   $('tableBody').replaceChildren(...rows.slice(-MAX_TABLE_ROWS).reverse().map(p => {
-    const tr = document.createElement('tr');
-    for (const [text, cls] of [[clock(p.ts, withDate)], [deviceName(p.id)], [num(p.x), 'num'], [num(p.y), 'num'], [String(p.anchors), 'num']]) {
-      const td = document.createElement('td');
-      td.textContent = text;
-      if (cls) td.className = cls;
-      tr.append(td);
-    }
+    const tr = el('tr');
+    for (const [text, cls] of [[clock(p.ts, withDate)], [deviceName(p.id)], [num(p.x), 'num'], [num(p.y), 'num'], [String(p.anchors), 'num']])
+      tr.append(el('td', cls, text));
     return tr;
   }));
 }
@@ -658,12 +638,6 @@ function showTip(e, build) {
   if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
   tip.style.left = `${x}px`;
   tip.style.top = `${y}px`;
-}
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text != null) n.textContent = text;
-  return n;
 }
 function row(text, color) {
   const r = el('div', 'tt-row');

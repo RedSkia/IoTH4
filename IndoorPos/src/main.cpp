@@ -4,22 +4,16 @@
 //   3              → boardet bliver anker 3 (gatewayen regner positionen ud fra opstillingen)
 //   3 1.5 2        → anker 3 i en selvvalgt position (x, y i meter), fx til en skæv opstilling
 //   reset          → glem rollen og opstillingen
-// Kun på gatewayen:
-//   anchors 4      → antal ankre i ringen
-//   spacing 4      → meter mellem to naboankre
-//   calib -55 3    → kalibrering: RSSI ved 1 m og n
-//   list           → vis opstillingen og de ankre, der er med
-//   devices        → enheder lige nu, med RSSI fra hvert anker
-//   watch db8      → følg kun denne enhed (slutning af id eller MAC)
-//   unwatch db8    → stop med at følge denne
-//   unwatch        → stop med at følge alle (alle spores igen)
+// Gatewayens egne kommandoer (anchors, spacing, calib, list, devices, watch) står i gateway::printHelp og README.
 // Alt gemmes i boardets flash, så det kun skal gøres én gang.
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <Preferences.h>
+#include <ESP32_NOW.h>
 #include <math.h>
 #include "config.h"
+#include "secrets.h"
 #include "roles.h"
 
 enum Role : uint8_t { ROLE_NONE = 0, ROLE_GATEWAY = 1, ROLE_ANCHOR = 2 };
@@ -122,6 +116,28 @@ void handleConsole() {
   }
 }
 
+// ---------- ESP-NOW (begge roller) ----------
+class BroadcastPeer : public ESP_NOW_Peer {          // til "hello" til alle
+public:
+  BroadcastPeer() : ESP_NOW_Peer(ESP_NOW.BROADCAST_ADDR, 0, WIFI_IF_STA, nullptr) {}
+  bool begin() { return add(); }
+  bool sendBytes(const void* data, int len) { return send((const uint8_t*)data, len) == (size_t)len; }
+};
+
+BroadcastPeer broadcast;
+
+void startEspNow(void (*onUnknownSender)(const esp_now_recv_info_t* info, const uint8_t* data, int len, void* arg)) {
+  if (!ESP_NOW.begin(ESPNOW_PMK) || !broadcast.begin()) {
+    Serial.println("ESP-NOW error - restarting");
+    delay(1000);
+    ESP.restart();
+  }
+  ESP_NOW.onNewPeer(onUnknownSender, nullptr);
+}
+
+bool sendToAll(const void* data, int len) { return broadcast.sendBytes(data, len); }
+
+// ---------- Program ----------
 void setup() {
   Serial.begin(115200);
   pinMode(LED_PIN, OUTPUT);

@@ -51,13 +51,6 @@ bool readHello(const uint8_t* data, int len) {
 }
 
 // ---------- ESP-NOW ----------
-class BroadcastPeer : public ESP_NOW_Peer {          // til "hello" til alle
-public:
-  BroadcastPeer() : ESP_NOW_Peer(ESP_NOW.BROADCAST_ADDR, 0, WIFI_IF_STA, nullptr) {}
-  bool begin() { return add(); }
-  bool sendBytes(const void* data, int len) { return send((const uint8_t*)data, len) == (size_t)len; }
-};
-
 class GatewayPeer : public ESP_NOW_Peer {            // til målinger
 public:
   GatewayPeer(const uint8_t* mac)
@@ -84,7 +77,6 @@ public:
   volatile unsigned long lastHeard     = 0;
 };
 
-BroadcastPeer broadcast;
 GatewayPeer*  gateway = nullptr;
 uint8_t       gatewayMac[6];
 volatile bool gatewayFound = false;
@@ -160,7 +152,7 @@ void useChannel(uint8_t next) {
 
 void sayHello() {
   AnchorHello hello = {PROTOCOL_VERSION, MSG_ANCHOR_HELLO, group, anchorId, anchorX, anchorY};
-  broadcast.sendBytes(&hello, sizeof(hello));
+  sendToAll(&hello, sizeof(hello));
 }
 
 void findGateway() {
@@ -202,12 +194,7 @@ void setup(uint8_t id, float x, float y) {
   if (isnan(anchorX)) Serial.printf("Role: anchor A%d (position from config.h)\n", anchorId);
   else                Serial.printf("Role: anchor A%d at (%.2f, %.2f)\n", anchorId, anchorX, anchorY);
 
-  if (!ESP_NOW.begin(ESPNOW_PMK) || !broadcast.begin()) {
-    Serial.println("ESP-NOW error - restarting");
-    delay(1000);
-    ESP.restart();
-  }
-  ESP_NOW.onNewPeer(onUnknownSender, nullptr);
+  startEspNow(onUnknownSender);
   findGateway();
 
   wifi_promiscuous_filter_t filter = {.filter_mask = WIFI_PROMIS_FILTER_MASK_DATA};

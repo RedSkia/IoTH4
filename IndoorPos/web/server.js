@@ -79,8 +79,8 @@ try {
 }
 
 // Opstillingen, indtil gatewayen selv har sendt den (<topic>/anchors)
-const defaultCount   = cNumber(configH, 'DEFAULT_ANCHORS')   ?? cNumber(configH, 'ANCHORS')   ?? 4;
-const defaultSpacing = cNumber(configH, 'DEFAULT_SPACING_M') ?? cNumber(configH, 'SPACING_M') ?? 2;
+const defaultCount   = cNumber(configH, 'DEFAULT_ANCHORS')   ?? 4;
+const defaultSpacing = cNumber(configH, 'DEFAULT_SPACING_M') ?? 2;
 
 // Samme formel som ringPosition() i lib/positioning: ring med uret, A1 øverst til venstre, y nedad
 function ringLayout(count, spacing) {
@@ -207,13 +207,6 @@ function openTopic(topic) {
   const f = newFeed(topic);
   if (!demo) {
     fs.mkdirSync(f.dir, { recursive: true });
-    // Første version gemte direkte i data/. De data kom fra login-brugerens eget topic: flyt dem derhen.
-    if (settings.user && topic === `elever/${settings.user}`) {
-      for (const name of ['positions.jsonl', 'layout.json']) {
-        const old = path.join(dataDir, name), target = path.join(f.dir, name);
-        if (fs.existsSync(old) && !fs.existsSync(target)) fs.renameSync(old, target);
-      }
-    }
     try {
       const lines = fs.readFileSync(f.positionsFile, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } });
       addPositions(f, lines, { live: false, store: false });

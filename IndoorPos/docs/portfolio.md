@@ -37,7 +37,7 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | MQTT med TLS og login | Samme sikkerhed som i smiley-projektet |
 | Lyt kun på datapakker fra enheder til routeren | Routere, beacons og ESP-NOW kommer ikke med. Og mobiler, der leder efter netværk, bruger en tilfældig MAC, som ville give falske enheder |
 | Gruppenummer i alle "hello"-beskeder | Flere hold kører samme program i samme lokale. Uden det kunne vores ankre parre med en anden gruppes gateway |
-| Fra 2 til mange ankre | 2 ankre giver positionen på linjen mellem dem, 3+ giver (x, y). Står alle på én linje, bruges de to nærmeste |
+| Fra 2 til mange ankre | 2 ankre giver positionen på linjen mellem dem, 3+ giver (x, y). Står alle på én linje, findes positionen på linjen |
 | Ankrene finder selv gatewayen | Gatewayen siger "her er jeg", og ankrene svarer med nummer og position. Ingen MAC-adresser at skrive ind |
 | Ét program til alle boards | Rollen skrives i Serial Monitor og gemmes i boardet. Kun én ting at uploade |
 | Automatisk opstilling | Man skriver kun antal ankre og afstand på gatewayen (`anchors 4`, `spacing 4`). Ankrene får et nummer og stilles altid med uret rundt, så positionen regnes ud automatisk |
