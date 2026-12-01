@@ -49,6 +49,8 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Position direkte ud fra RSSI-forskelle | Gatewayen finder punktet, hvor forskellen i signalstyrke mellem ankrene passer bedst (søgning i et gitter inden for området). Mobilens sendestyrke fjernes, så kun `n` skal kalibreres. Den gamle metode regnede først afstande ud, og var de for store (ukalibreret), landede alle positioner i midten |
 | `watch`: følg kun udvalgte mobiler | Til test og kalibrering. Andre enheder smides væk med det samme og sendes ikke til MQTT |
 | Web-kort på egen computer (PR #1) | Viser ruter, heatmap og tidslinje ud fra MQTT-dataene. Kører kun på `localhost`. Gatewayen sender opstillingen på `elever/<bruger>/anchors`, så kortet kan tegne ankrene |
+| Web-kort: MQTT med TLS først, loggen som fallback (PR #5) | Kortet abonnerer direkte på MQTT, så nye positioner kommer med det samme. Brokerens log over HTTP bruges kun til historikken, og når MQTT ikke leverer (nede, afvist login, eller forbundet uden at positionerne når frem). Når MQTT virker igen, hentes hullet én gang, og samme position tælles kun én gang. Før var loggen den vigtigste kilde, og kortet var op til 3 s bagud |
+| Web-kort kan startes med Docker (PR #5) | `docker compose up --build` i `web/`. Så skal man ikke installere Node og npm, og det virker ens på alle computere |
 
 ## Persondata (GDPR)
 
@@ -78,8 +80,9 @@ Bemærk: en hash med salt er **pseudonymisering**, ikke anonymisering. Den, der 
 | Anker → gateway | ESP-NOW krypteret med PMK/LMK. Hello-beskederne er ukrypterede, men indeholder kun ankerets nummer og position |
 | Gateway → server | TLS med lærerens CA-certifikat og login |
 | Server | Kun brugere med login. ACL'en giver os kun adgang til `elever/<bruger>/` |
-| Web-kort (PR #1) | Kører på egen computer og svarer kun på `localhost`, så andre på nettet ikke kan åbne det |
-| Koder og nøgler | `secrets.h`, som ikke er i git |
+| Web-kort (PR #1) | Kører på egen computer og svarer kun på `localhost`, så andre på nettet ikke kan åbne det. I Docker åbnes porten kun for `127.0.0.1` |
+| Server → web-kort (PR #5) | MQTT med TLS og login. Brokerens certifikat tjekkes mod lærerens CA-certifikat, og der forbindes aldrig ukrypteret. Fallbacken henter brokerens log over HTTP, som er uden kryptering og login på skolens net. Den indeholder kun id, tid og (x, y) |
+| Koder og nøgler | `secrets.h`, som ikke er i git. Den er heller ikke i Docker-imaget: mappen `include/` læses først, når containeren starter |
 
 ### Hvor længe skal data gemmes?
 På enhederne højst 1 minut. I databasen kun så længe, statistikken skal bruges, fx til projektets afslutning.
@@ -89,6 +92,18 @@ Forventning: et par meters nøjagtighed. Vægge, mennesker og mobilens retning p
 
 Testområde: 4 ankre i et kvadrat med 4 m mellem naboerne (27. november). Før brugte vi standardafstanden på 2 m.
 
+### Hvor roligt ligger positionen? (30. november)
+Regnet på vores egne logs fra opstillingen. Tallene viser, hvor meget positionen hopper, ikke hvor tæt den er på det rigtige sted.
+
+| Ændring | Før | Efter |
+|---|---|---|
+| Position ud fra RSSI-forskelle (PR #3): gennemsnitligt hop mellem to positioner | 1,11 m | 0,50 m |
+| Position ud fra RSSI-forskelle (PR #3): positioner fast på kanten | 51 af 98 | 7 af 98 |
+| Mindst 3 ankre og blødere udglatning (PR #4): hop mellem to positioner | 0,60 m | 0,20 m |
+
+Tallene for PR #4 er regnet på computeren ud fra dagens rå RSSI. De er ikke målt på boards endnu.
+
+### Målt mod kendte positioner
 Resultater fra vores målinger skrives her:
 
 | Position (sand) | Beregnet | Afvigelse |
