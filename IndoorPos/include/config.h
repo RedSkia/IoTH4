@@ -46,7 +46,7 @@ const unsigned long LOST_ANCHOR_MS    = 30000;       // gateway: intet hørt fra
 const int           MIN_SAMPLES       = 2;           // mindst 2 pakker i et vindue
 
 // ---------- MQTT ----------
-const char* const MQTT_HOST   = "wilsons.local";
+const char* const MQTT_HOST   = "hjaltemarcus.local";   // vores egen Mosquitto på Pi'en (IP 10.233.209.109 står også i certifikatet)
 const int         MQTT_PORT   = 8883;                // TLS + login
 const bool        PUBLISH_RAW = true;                // true = send også rå RSSI (til kalibrering)
 
