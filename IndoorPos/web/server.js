@@ -1,12 +1,14 @@
 // ===== IndoorPos web: lokal server =====
-// Viser positionerne fra en gateway i browseren. To kilder, der supplerer hinanden:
-//   HTTP: brokerens log, fx http://wilsons.local:8080/elever/marcus/position.jsonl. Al historik, intet login.
-//         Nye linjer hentes hvert 3. sekund (kun de nye bytes).
-//   MQTT: live med det samme, hvis der er et login (secrets.h eller settings.json).
+// Viser positionerne fra en gateway i browseren.
+//   MQTT: den primære kilde. Abonnerer direkte på <topic>/position og <topic>/anchors over TLS (port 8883,
+//         brokerens certifikat tjekkes mod ca_cert.h). Kræver et login (secrets.h eller settings.json).
+//   HTTP: brokerens log, fx http://wilsons.local:8080/elever/marcus/position.jsonl. Intet login. Bruges til
+//         historikken (den har MQTT ikke) og som fallback, når MQTT ikke leverer: så hentes nye linjer hvert sekund.
 // Indstillingerne findes selv i ../include (config.h, secrets.h, ca_cert.h), så intet skal skrives to gange.
 //   npm start                     → topic elever/<MQTT_USER>, eller vælg i browseren
 //   npm start -- --topic marcus   → start på elever/marcus
 //   npm run demo                  → opdigtede enheder, der går rundt (ingen hardware eller netværk)
+//   docker compose up --build     → det samme uden Node og npm på computeren (se compose.yaml)
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -19,8 +21,11 @@ const publicDir = path.join(here, 'public');
 const dataDir   = path.join(here, 'data');
 const demo      = process.argv.includes('--demo');
 const port      = Number(process.env.PORT || 8080);
-const POLL_MS        = 1000;                          // så ofte hentes nye linjer over HTTP (kun de nye bytes)
-const POLL_BACKUP_MS = 5000;                          // når MQTT er live: HTTP er kun reserve (fanger tabte beskeder)
+const bindTo    = process.env.HOST || '127.0.0.1';   // kun denne computer. I Docker: 0.0.0.0, og compose.yaml åbner kun porten for 127.0.0.1
+const POLL_MS       = 1000;                           // fallback: så ofte hentes nye linjer over HTTP (kun de nye bytes)
+const POLL_QUIET_MS = 5000;                           // MQTT er forbundet, men tavs: så ofte tjekkes loggen
+const MQTT_QUIET_MS = 10000;                          // ingen position over MQTT så længe = MQTT leverer ikke lige nu
+const CATCH_UP_MS   = 3000;                           // MQTT er i gang igen: hent hullet fra loggen én gang, så længe efter
 
 // ---------- Indstillinger fra firmwarens filer ----------
 function readFile(name) {
@@ -139,7 +144,9 @@ function send(event, data) {
 }
 function setStatus(change) {
   const before = status.message;
-  status = { ...status, ...change };
+  const next = { ...status, ...change };
+  if (JSON.stringify(next) === JSON.stringify(status)) return;   // kaldes hvert sekund: send kun ændringer
+  status = next;
   send('status', status);
   if (status.message !== before) console.log(`[${status.connected ? 'ok' : '..'}] ${status.message}`);
 }
@@ -157,8 +164,10 @@ function newFeed(topic) {
     positions: [],                                   // {id, ts, x, y, anchors}, sorteret efter ts
     keys: new Set(),                                 // "id|ts": samme position kan komme fra både MQTT og HTTP
     layout: defaultLayout(),
-    http: { offset: 0, rest: '', ready: false, missing: false, lastOk: null, anchorsAt: 0 },
-    heardMqtt: false,
+    http: { offset: 0, rest: '', ready: false, missing: false, lastOk: null, anchorsAt: 0, newAt: 0 },
+    mqttDenied: null,                                // null = intet svar på abonnementet endnu
+    mqttAt: 0,                                       // sidste position over MQTT
+    catchUpAt: 0,                                    // tidspunkt for ét ekstra HTTP-kald, der lukker et hul
   };
 }
 
@@ -213,19 +222,19 @@ function openTopic(topic) {
   }
   console.log(`Topic: ${topic}  ·  ${f.positions.length} gemte positioner  ·  data: ${path.relative(here, f.dir)}`);
   feed = f;                                           // først nu: de gemte positioner skal ikke sendes enkeltvis
-  f.openedAt = Date.now();
   send('reset', { topic });
   send('layout', f.layout);
   setStatus({ topic });
   mqttFollow(f);
-  if (useHttp && !demo) httpPoll(f, true);
+  if (useHttp && !demo) httpPoll(f, 'history');       // MQTT har ingen historik: den hentes altid fra loggen
 }
 
 // ---------- HTTP: brokerens log ----------
 const fileUrl = (topic, name) => `${settings.http}/${topic.split('/').map(encodeURIComponent).join('/')}/${name}`;
 
-async function httpPoll(f, first = false) {
-  const h = f.http;
+// kind: 'history' = første kald for et topic, 'gap' = lukker hullet efter en MQTT-pause, 'live' = fallback
+async function httpPoll(f, kind = 'live') {
+  const h = f.http, first = kind === 'history';
   if (h.busy) return;
   h.busy = true;
   try {
@@ -250,7 +259,8 @@ async function httpPoll(f, first = false) {
     const text  = h.rest + buf.toString('utf8');
     const lines = text.split('\n');
     h.rest = lines.pop();                                                  // halv linje: vent på resten
-    addPositions(f, lines.map(unwrap), { live: !first });
+    const added = addPositions(f, lines.map(unwrap), { live: !first });
+    if (kind === 'live' && added.length) h.newAt = Date.now();             // loggen gav noget, MQTT ikke havde givet
     h.missing = false;
     h.lastOk = Date.now();
     h.ready = true;
@@ -280,27 +290,41 @@ async function httpAnchors(f) {                       // <topic>/anchors.jsonl: 
   } catch {}
 }
 
+// Kører hvert sekund: MQTT er den primære kilde, så loggen hentes kun, når MQTT ikke leverer.
+//   MQTT leverer positioner            → ingen HTTP (kun ét kald, der lukker hullet efter en pause)
+//   MQTT forbundet, men tavs           → tjek loggen hvert 5. sekund (er gatewayen slukket, eller når beskederne ikke frem?)
+//   MQTT nede, afvist eller uden login → fallback: hent nye linjer hvert sekund
 let lastPoll = 0;
-if (useHttp && !demo) setInterval(() => {
-  if (!feed) return;
-  if (mqttLive() && !feed.mqttDenied && Date.now() - lastPoll < POLL_BACKUP_MS) return;
-  lastPoll = Date.now();
-  httpPoll(feed);
-}, POLL_MS);
+function tick() {
+  const f = feed, now = Date.now();
+  if (f && useHttp) {
+    if (f.catchUpAt && now >= f.catchUpAt) { f.catchUpAt = 0; httpPoll(f, 'gap'); }
+    else if (!mqttDelivering(f) && now - lastPoll >= (mqttUsable(f) && !httpAhead(f) ? POLL_QUIET_MS : 0)) {
+      lastPoll = now;
+      httpPoll(f);
+    }
+  }
+  describe();
+}
 
 // ---------- MQTT ----------
 let mqttClient = null;
 let mqttTopic  = null;                                // det topic, der abonneres på nu
 let mqttError  = null;
-const mqttLive = () => !!mqttClient?.connected && mqttTopic === feed?.topic;
+const mqttLive       = () => !!mqttClient?.connected && mqttTopic === feed?.topic;
+const mqttUsable     = f => mqttLive() && f.mqttDenied === false;             // forbundet, og brokeren har givet abonnementet
+const mqttDelivering = f => mqttUsable(f) && Date.now() - f.mqttAt < MQTT_QUIET_MS;
+const httpAhead      = f => Date.now() - f.http.newAt < MQTT_QUIET_MS;        // loggen har lige givet positioner, MQTT ikke gav
 
 function mqttFollow(f) {                              // skift abonnement til det valgte topic
   if (!mqttClient?.connected) return;
   if (mqttTopic && mqttTopic !== f.topic) mqttClient.unsubscribe([`${mqttTopic}/position`, `${mqttTopic}/anchors`]);
   mqttTopic = f.topic;
+  f.mqttDenied = null;
   mqttClient.subscribe([`${f.topic}/position`, `${f.topic}/anchors`], (err, granted) => {
     if (feed !== f) return;
-    f.mqttDenied = !!err || granted?.some(g => g.qos === 128);   // 128 = brokeren afviste
+    f.mqttDenied = !!err || !!granted?.some(g => g.qos === 128);  // 128 = brokeren afviste
+    f.http.newAt = 0;                                // fra nu af kommer beskederne over MQTT
     describe();
   });
 }
@@ -308,22 +332,28 @@ function mqttFollow(f) {                              // skift abonnement til de
 async function startMqtt() {
   if (!settings.user || !settings.password) return;
   const { default: mqtt } = await import('mqtt');
+  // Altid TLS (mqtts), aldrig ukrypteret: kan certifikatet ikke godkendes, bruges HTTP-fallbacken i stedet
   mqttClient = mqtt.connect(`mqtts://${settings.host}:${settings.port}`, {
     username: settings.user,
     password: settings.password,
     ca: settings.ca,
+    rejectUnauthorized: true,
     clientId: `${settings.user}-web-${Math.random().toString(16).slice(2, 8)}`,
     reconnectPeriod: 5000,
+    reconnectOnConnackError: true,                    // også efter et afvist login: ellers bliver vi på fallbacken for altid
     connectTimeout: 10000,
   });
   mqttClient.on('connect', () => {
-    console.log(`MQTT: forbundet til ${settings.host}:${settings.port}`);
+    console.log(`MQTT: forbundet til ${settings.host}:${settings.port} (${mqttClient.stream?.getProtocol?.() || 'TLS'})`);
     mqttError = null;
     mqttTopic = null;
     if (feed) mqttFollow(feed);
     describe();
   });
-  mqttClient.on('close', () => describe());
+  mqttClient.on('close', () => {                      // forbindelsen røg: gå straks over på loggen
+    if (feed && useHttp) { lastPoll = Date.now(); httpPoll(feed); }
+    describe();
+  });
   mqttClient.on('error', err => {
     if (err.message !== mqttError) console.log(`MQTT-fejl: ${err.message}`);
     mqttError = err.message;
@@ -334,8 +364,12 @@ async function startMqtt() {
     if (!f || !topic.startsWith(f.topic + '/')) return;      // sen besked fra et gammelt topic
     let msg;
     try { msg = JSON.parse(buf.toString()); } catch { return; }
-    f.heardMqtt = true;
-    if (topic.endsWith('/position')) addPositions(f, [msg]);
+    if (topic.endsWith('/position')) {
+      const resumed = !mqttDelivering(f);             // første position efter en pause (eller efter fallback)
+      f.mqttAt = Date.now();
+      addPositions(f, [msg]);
+      if (resumed) { f.catchUpAt = Date.now() + CATCH_UP_MS; describe(); }
+    }
     else if (topic.endsWith('/anchors')) { const l = cleanLayout(msg); if (l) setLayout(f, l); }
   });
 }
@@ -347,23 +381,28 @@ function describe() {
   if (!f) {
     return setStatus({ connected: false, sources: [], message: 'Vælg et topic øverst (ingen MQTT_USER at gå ud fra)' });
   }
-  const h = f.http, sources = [];
-  const live = mqttLive() && !f.mqttDenied;
-  if (live) sources.push('mqtt');
-  if (useHttp && h.lastOk && !h.missing && Date.now() - h.lastOk < 3 * POLL_BACKUP_MS) sources.push('http');
+  const h = f.http;
+  const broker = `${settings.host}:${settings.port}`;
+  const usable = mqttUsable(f);
+  const httpOk = useHttp && !!h.lastOk && !h.missing && Date.now() - h.lastOk < 3 * POLL_QUIET_MS;
+  // Hvorfor MQTT ikke bruges (vises sammen med fallbacken)
+  const why = !mqttClient    ? 'intet MQTT-login'
+            : f.mqttDenied   ? `ingen læseadgang til ${f.topic} over MQTT for ${settings.user}`
+            : mqttError      ? `MQTT-fejl: ${mqttError}`
+            :                  `MQTT forbinder til ${broker}…`;
 
-  let message;
-  if (live && sources.includes('http')) message = `Live via MQTT · historik fra ${settings.http}`;
-  else if (live)                         message = `Live via MQTT (${settings.host})`;
-  else if (sources.includes('http'))     message = `Live via ${settings.http} (hentes hvert sekund)`;
-  else if (f.mqttDenied && !useHttp)     message = `Ingen læseadgang til ${f.topic} for ${settings.user}`;
-  else if (useHttp && h.missing)         message = `Ingen data for ${f.topic} endnu (${fileUrl(f.topic, 'position.jsonl')} findes ikke)`;
-  else if (h.error)                      message = `Kan ikke hente fra ${settings.http}: ${h.error}${mqttError ? ` · MQTT-fejl: ${mqttError}` : ''}`;
-  else if (mqttClient && !mqttClient.connected) message = `Forbinder til ${settings.host}…`;
-  else                                   message = 'Henter…';
-  if (live && f.mqttDenied === false && !f.heardMqtt && !sources.includes('http') && Date.now() - (f.openedAt ?? 0) > 60000)
-    message += ` · intet modtaget endnu`;
-  setStatus({ connected: sources.length > 0, sources, message });
+  let source = null, fallback = false, message;
+  if (mqttDelivering(f))             { source = 'mqtt'; message = `Live via MQTT med TLS (${broker})`; }
+  else if (usable && httpOk && httpAhead(f)) {
+    source = 'http'; fallback = true;  message = `Fallback: live via ${settings.http} · MQTT er forbundet, men leverer ikke ${f.topic}`;
+  }
+  else if (usable)                   { source = 'mqtt'; message = `MQTT forbundet med TLS (${broker}) · venter på positioner`; }
+  else if (httpOk)                   { source = 'http'; fallback = true; message = `Fallback: live via ${settings.http} · ${why}`; }
+  else if (!useHttp)                 message = why[0].toUpperCase() + why.slice(1);
+  else if (h.missing)                message = `Ingen data for ${f.topic} endnu (${fileUrl(f.topic, 'position.jsonl')} findes ikke) · ${why}`;
+  else if (h.error)                  message = `Kan ikke hente fra ${settings.http}: ${h.error} · ${why}`;
+  else                               message = 'Henter…';
+  setStatus({ connected: !!source, sources: source ? [source] : [], fallback, message });
 }
 
 // ---------- Liste over topics (fra brokerens mappevisning) ----------
@@ -494,15 +533,17 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(port, '127.0.0.1', () => {               // kun denne computer: data er persondata
+server.listen(port, bindTo, () => {                    // kun denne computer: data er persondata
   console.log(`IndoorPos web kører på http://localhost:${port}`);
   if (demo) return startDemo();
-  const mqttInfo = settings.user && settings.password ? `MQTT ${settings.host}:${settings.port} som ${settings.user}`
+  const mqttInfo = settings.user && settings.password ? `MQTT med TLS ${settings.host}:${settings.port} som ${settings.user}`
                  : settings.user ? 'MQTT: ingen adgangskode (MQTT_PASSWORD er tom), kun HTTP'
                  : 'MQTT: intet login, kun HTTP';
-  console.log(`Kilder: ${useHttp ? `HTTP ${settings.http}` : 'HTTP slået fra'}  ·  ${mqttInfo}`);
+  console.log(`Kilder: ${mqttInfo}  ·  ${useHttp ? `historik og fallback: HTTP ${settings.http}` : 'HTTP slået fra'}`);
+  if (settings.user && settings.password && !settings.ca)
+    console.log('MQTT: intet certifikat i include/ca_cert.h, så brokerens certifikat kan nok ikke godkendes');
   startMqtt().catch(err => { mqttError = err.message; describe(); });
   if (startTopic) openTopic(startTopic);
   else describe();
-  setInterval(describe, 5000);                         // fx "intet modtaget" og HTTP, der er holdt op med at svare
+  setInterval(tick, POLL_MS);                          // vælger kilde og opdaterer status
 });

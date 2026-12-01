@@ -873,7 +873,7 @@ new ResizeObserver(() => scheduleRender()).observe(timeline);
 function showStatus(s) {
   state.status = s;
   const box = $('status');
-  box.dataset.state = s.connected ? (/intet modtaget/i.test(s.message) ? 'wait' : 'ok')
+  box.dataset.state = s.connected ? (s.fallback ? 'wait' : 'ok')      // gul = kører på HTTP-fallbacken
                     : /fejl|mangler|kunne ikke|ingen/i.test(s.message) ? 'error' : 'wait';
   box.querySelector('.status-text').textContent = s.message;
   box.title = s.message;
