@@ -400,6 +400,12 @@ void computePositions() {
     boxMax = {fmaxf(boxMax.x, a.pos.x), fmaxf(boxMax.y, a.pos.y)};
   }
 
+  // Med 3 eller flere ankre kræves 3 målinger. To ankre giver kun et punkt på linjen mellem dem,
+  // så positionen ville hoppe ud på kanten, hver gang et anker ikke hørte mobilen.
+  int online = 0;
+  for (Anchor& a : anchors) if (a.used) online++;
+  int needed = online >= 3 ? 3 : MIN_ANCHORS;
+
   unsigned long now = millis();
   bool          warnedNoTime = false;
   for (Tracked& t : tracked) {
@@ -425,7 +431,7 @@ void computePositions() {
     // Positionen regnes direkte ud fra RSSI-forskellene (se positioning.h), ikke ud fra afstandene.
     // Afstande fra en ukalibreret RSSI ved 1 m er alle for store, og så lander alt i midten.
     Point p;
-    bool   located = count >= MIN_ANCHORS && estimateRssi(pos, rssi, count, pathLossN, boxMin, boxMax, p);
+    bool   located = count >= needed && estimateRssi(pos, rssi, count, pathLossN, boxMin, boxMax, p);
     String hex     = idToHex(t.id);
 
     // watch: RSSI og afstand fra hvert anker. Vises også med kun ét anker (bruges til kalibrering)
@@ -434,7 +440,7 @@ void computePositions() {
       for (int i = 0; i < count; i++)
         Serial.printf(" A%d %4.0f dBm %4.1f m |", anchors[used[i]].id, t.rssi[used[i]], dist[i]);
       if (located) Serial.printf("  -> (%.2f, %.2f)\n", p.x, p.y);
-      else         Serial.printf("  (need %d anchors for a position)\n", MIN_ANCHORS);
+      else         Serial.printf("  (need %d anchors for a position)\n", needed);
     }
     if (!located) continue;
 
@@ -764,7 +770,7 @@ void loop() {
   static unsigned long lastHello = 0;
   if (millis() - lastHello >= GATEWAY_HELLO_MS) {    // "her er jeg" til ankre, der leder
     lastHello = millis();
-    GatewayHello hello = {PROTOCOL_VERSION, MSG_GATEWAY_HELLO, group};
+    GatewayHello hello = {PROTOCOL_VERSION, MSG_GATEWAY_HELLO, group, (uint8_t)WiFi.channel()};
     broadcast.sendBytes(&hello, sizeof(hello));
   }
 

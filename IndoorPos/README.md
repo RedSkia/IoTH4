@@ -18,7 +18,7 @@ Virker med **2 ankre** (position på en linje) og **3 eller flere** (position i 
 
 **Dataflow:** mobil → (wi-fi-pakke) → anker → (ESP-NOW) → gateway → (MQTT, TLS) → wilsons.local → database.
 
-**Automatisk forbindelse:** Gatewayen siger "her er jeg" to gange i sekundet. Et anker prøver kanal 1-13, til det hører sin gateway, og svarer med sit nummer og sin position. Derfor skal hverken MAC-adresser eller kanal skrives ind nogen steder. Hver gruppe får sit eget nummer ud fra `MQTT_USER`, så flere hold kan køre samme program i samme lokale uden at blande boards.
+**Automatisk forbindelse:** Gatewayen siger "her er jeg" to gange i sekundet. Et anker prøver kanal 1-13, til det hører sin gateway, og svarer med sit nummer og sin position. Gatewayens kanal står i beskeden, fordi den også kan høres på nabokanalerne, og dér ville ankeret kun høre få af mobilens pakker. Derfor skal hverken MAC-adresser eller kanal skrives ind nogen steder. Hver gruppe får sit eget nummer ud fra `MQTT_USER`, så flere hold kan køre samme program i samme lokale uden at blande boards.
 
 **Hvilke enheder spores:** kun enheder, der er forbundet til wi-fi og sender data til routeren (fx en mobil på `IoT_H3/4`). Mobiler, der kun leder efter netværk, bruger en tilfældig MAC, som skifter hele tiden, og ville give falske enheder.
 
@@ -123,16 +123,16 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 |---|---|---|
 | `RSSI_AT_1M` | −45 | Startværdi. Ændres med `calib` på gatewayen. Bruges kun til afstandene i `watch`, ikke til positionen |
 | `PATH_LOSS_EXPONENT` | 2.5 | Startværdi. Ændres med `calib` på gatewayen. Lavere = positionerne spredes mere ud mod hjørnerne |
-| `RSSI_SMOOTHING` | 0.5 | Udglatning af RSSI. Lavere = roligere, men langsommere |
+| `RSSI_SMOOTHING` | 0.3 | Udglatning af RSSI. Lavere = roligere, men langsommere |
 | `RSSI_MIN` | −90 | Svagere pakker ignoreres |
 | `DEFAULT_ANCHORS` | 4 | Antal ankre, indtil der er skrevet `anchors <n>` på gatewayen |
 | `DEFAULT_SPACING_M` | 2.0 | Meter mellem naboankre, indtil der er skrevet `spacing <m>` |
 | `LOST_ANCHOR_MS` | 30000 | Et anker, der ikke er hørt så længe, fjernes |
-| `MIN_ANCHORS` | 2 | Ankre der skal til for en position |
+| `MIN_ANCHORS` | 2 | Ankre der skal til for en position. Er 3 eller flere ankre med, kræves altid 3 |
 | `MAX_ANCHORS` | 32 | Ankre gatewayen kan holde styr på |
 | `ESPNOW_ENCRYPT` | true | Krypteret ESP-NOW. Højst 7 ankre (ESP32-grænse, tjekkes ved kompilering). Sæt `false` for flere |
 | `WINDOW_MS` | 2000 | Gennemsnit og beregning hvert 2. sekund |
-| `STALE_MS` | 6000 | Ældre målinger bruges ikke |
+| `STALE_MS` | 10000 | Ældre målinger bruges ikke. Så længe huskes et ankers måling, når det ikke hører mobilen i et vindue |
 | `FORGET_MS` | 60000 | Enheder glemmes efter 1 minut |
 | `PUBLISH_RAW` | true | Send rå RSSI (kun til kalibrering) |
 
@@ -146,7 +146,9 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 | `Anchors must be 2-7` | Grænsen for krypteret ESP-NOW. Sæt `ESPNOW_ENCRYPT = false` for flere ankre |
 | `no room for more encrypted anchors` | For mange krypterede ankre. Sæt `ESPNOW_ENCRYPT = false` |
 | `MQTT error 4/5` | Forkert MQTT-login |
-| Positionen hopper meget | Normalt for RSSI. Kalibrér igen, og hold ankrene i samme højde med fri antenne |
+| Positionen hopper meget | RSSI svinger 3-4 dB, selv når mobilen ligger stille, så små hop er normalt. Sænk `RSSI_SMOOTHING`, og hold ankrene i samme højde med fri antenne. Tjek med `devices`, at alle ankre hører mobilen |
+| Ét anker viser tit `--` i `devices` | Det hører kun få af mobilens pakker. Tjek i ankerets Serial Monitor, at `Gateway found on channel` er samme kanal som gatewayens `WiFi OK, channel`. Genstart ankeret, hvis ikke, eller hvis det skriver `Gateway says channel ...` (routeren har skiftet kanal) |
+| Ingen position, selvom to ankre hører mobilen | Med 3 eller flere ankre skal mindst 3 have hørt mobilen inden for 10 sekunder |
 | Positionen bliver i midten, også i et hjørne | Hold mobilen 20 cm fra et anker i ½ minut med `watch`. Det anker skal være mindst 10 dB stærkere end de andre. Er det ikke, er det radioen: løft ankrene op fra bordet og væk fra metal og kroppe, og hold mobilen fri i hånden. Er det, så sænk `n` med `calib` |
 
 ## Udskiftning og udbygning

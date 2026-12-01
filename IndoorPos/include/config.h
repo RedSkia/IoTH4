@@ -11,7 +11,7 @@ const float RSSI_AT_1M         = -45.0f;             // målt RSSI 1 m fra et an
 const float PATH_LOSS_EXPONENT = 2.5f;               // 2 = frit rum, 3-4 = indendørs med forhindringer
                                                      // positionen bruger kun n: lavere = mere ud mod hjørnerne
 const int   RSSI_MIN           = -90;                // svagere pakker ignoreres
-const float RSSI_SMOOTHING     = 0.5f;               // 0-1: lavere = roligere position, men langsommere
+const float RSSI_SMOOTHING     = 0.3f;               // 0-1: lavere = roligere position, men langsommere
 // RSSI_AT_1M og PATH_LOSS_EXPONENT er startværdier. Skriv "calib -55 3" på gatewayen for at
 // ændre dem uden upload (gemmes i flash).
 
@@ -28,7 +28,8 @@ const int   DEFAULT_ANCHORS   = 4;                   // antal ankre (2, 3, 4, 5,
 const float DEFAULT_SPACING_M = 2.0f;                // meter mellem to naboankre i ringen
 
 // ---------- Ankre ----------
-const int  MIN_ANCHORS    = 2;                       // 2 = position på linjen mellem dem, 3+ = (x, y)
+const int  MIN_ANCHORS    = 2;                       // 2 = position på linjen mellem dem, 3+ = (x, y).
+                                                     // Er 3+ ankre med, skal mindst 3 have hørt mobilen
 const int  MAX_ANCHORS    = 32;                      // så mange kan gatewayen holde styr på
 const bool ESPNOW_ENCRYPT = true;                    // krypteret ESP-NOW: højst 7 ankre (ESP32-grænse)
                                                      // false: ubegrænset antal, men målingerne er ukrypterede
@@ -36,7 +37,7 @@ const int  MAX_ENCRYPTED_ANCHORS = 7;                // ESP32-grænsen for krypt
 
 // ---------- Tider ----------
 const unsigned long WINDOW_MS         = 2000;        // anker: gennemsnit over så lang tid
-const unsigned long STALE_MS          = 6000;        // gateway: ældre målinger bruges ikke
+const unsigned long STALE_MS          = 10000;       // gateway: ældre målinger bruges ikke
 const unsigned long FORGET_MS         = 60000;       // gateway: glem enheder, der ikke er set (dataminimering)
 const unsigned long GATEWAY_HELLO_MS  = 500;         // gateway melder sig så ofte
 const unsigned long ANCHOR_HELLO_MS   = 10000;       // anker melder sig så ofte (gatewayen kan være genstartet)
