@@ -53,6 +53,12 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Web-kort på egen computer (PR #1) | Viser ruter, heatmap og tidslinje ud fra MQTT-dataene. Kører kun på `localhost`. Gatewayen sender opstillingen på `elever/<bruger>/anchors`, så kortet kan tegne ankrene |
 | Web-kort: MQTT med TLS først, loggen som fallback (PR #5) | Kortet abonnerer direkte på MQTT, så nye positioner kommer med det samme. Brokerens log over HTTP bruges kun til historikken, og når MQTT ikke leverer (nede, afvist login, eller forbundet uden at positionerne når frem). Når MQTT virker igen, hentes hullet én gang, og samme position tælles kun én gang. Før var loggen den vigtigste kilde, og kortet var op til 3 s bagud |
 | Web-kort kan startes med Docker (PR #5) | `docker compose up --build` i `web/`. Så skal man ikke installere Node og npm, og det virker ens på alle computere |
+| Sense HAT-visning på Raspberry Pi (1. december) | 8×8 LED'er viser arealet mellem ankrene. Live: én prik pr. enhed i sin egen farve, samme farver som web-kortet. Heatmap: hvor enhederne har været mest de seneste 5 minutter. Skrevet i Python, fordi Sense HAT-biblioteket følger med Raspberry Pi OS. Abonnerer direkte på MQTT, så prikken flytter sig under et sekund efter gatewayen sender |
+| Egen MQTT-broker på Raspberry Pi (PR #7) | Mosquitto med TLS og login på port 8883 og vores eget CA-certifikat, så vi ikke er afhængige af lærerens server. Certifikatet dækker både `hjaltemarcus.local` og IP-adressen. Første udgave manglede `keyUsage`, som Python 3.13 kræver for et CA-certifikat, og blev lavet om |
+| Alle MQTT-beskeder gemmes i filer efter topic | En lille Python-service på Pi'en abonnerer på alt og skriver hver besked som én JSON-linje i `<topic>.jsonl`, fx `elever/hjaltemarcus/position.jsonl`. Samme format som lærerens log, og nginx viser filerne på port 8080, så web-kortets historik og fallback virker uden ændringer. En retained besked gemmes ikke igen ved genstart |
+| Pi'en opdaterer sig selv fra GitHub | En systemd-timer henter `main` hvert 2. minut. Er der nye commits, opdateres koden, `npm ci` køres hvis `package.json` er ændret, og kun de services, hvis filer er ændret, genstartes. Så skal vi bare pushe |
+| Sense HAT og web-kort som services på Pi'en | Begge starter ved boot og genstarter selv. De kører som en egen bruger uden login, med adgang til I2C, framebuffer og joystick. `secrets.h` ligger på Pi'en uden for git |
+| Web-kortet på Pi'en bag kodeord | server.js svarer med vilje kun på `localhost`. På Pi'en står nginx foran på port 3000, kræver brugernavn og kodeord og præsenterer sig som `localhost` for appen. Så kan hele netværket se kortet, men kun med login |
 
 ## Persondata (GDPR)
 
@@ -80,14 +86,16 @@ Bemærk: en hash med salt er **pseudonymisering**, ikke anonymisering. Den, der 
 | Trin | Beskyttelse |
 |---|---|
 | Anker → gateway | ESP-NOW krypteret med PMK/LMK. Hello-beskederne er ukrypterede og ikke signerede. De indeholder kun ankerets nummer og position og gatewayens kanal. En falsk hello kan derfor forstyrre et anker, mens det leder efter gatewayen (forkert kanal eller forkert gateway), men ikke læse eller forfalske målinger. Et kørende anker skifter ikke kanal på grund af en hello |
-| Gateway → server | TLS med lærerens CA-certifikat og login |
-| Server | Kun brugere med login. ACL'en giver os kun adgang til `elever/<bruger>/` |
+| Gateway → server | TLS og login. Først med lærerens CA-certifikat, fra 1. december med vores eget (PR #7) |
+| Server | Lærerens: kun brugere med login, og ACL'en giver os kun adgang til `elever/<bruger>/`. Vores egen Pi: kun login, ingen anonym adgang. Loggeren har sin egen bruger med tilfældig kode, så vores kode kan skiftes uden at logningen stopper |
 | Web-kort (PR #1) | Kører på egen computer og svarer kun på `localhost`, så andre på nettet ikke kan åbne det. I Docker åbnes porten kun for `127.0.0.1` |
-| Server → web-kort (PR #5) | MQTT med TLS og login. Brokerens certifikat tjekkes mod lærerens CA-certifikat, og der forbindes aldrig ukrypteret. Fallbacken henter brokerens log over HTTP, som er uden kryptering og login på skolens net. Den indeholder kun id, tid og (x, y) |
-| Koder og nøgler | `secrets.h`, som ikke er i git. Den er heller ikke i Docker-imaget: mappen `include/` læses først, når containeren starter |
+| Server → web-kort og Sense HAT (PR #5, 1. december) | MQTT med TLS og login. Brokerens certifikat tjekkes mod CA-certifikatet i `ca_cert.h`, og der forbindes aldrig ukrypteret. Fallbacken henter loggen over HTTP, som er uden kryptering og login på det lokale net. Den indeholder kun id, tid og (x, y) |
+| Web-kort på Pi'en (1. december) | Kan ses fra hele netværket, men kun med brugernavn og kodeord i nginx. Appen selv lytter stadig kun på `localhost`. Kodeordet er det, der beskytter, så Pi'en må ikke åbnes mod internettet |
+| Loggen på Pi'en | Alle beskeder gemmes i filer, der kan læses uden login på port 8080 på det lokale net. Det er pseudonyme id'er, tid og (x, y), men stadig persondata. Filerne skal slettes, når projektet er slut |
+| Koder og nøgler | `secrets.h`, som ikke er i git. Den er heller ikke i Docker-imaget: mappen `include/` læses først, når containeren starter. På Pi'en ligger den kun læsbar for den bruger, der kører programmerne. Root kan ikke logge ind på Pi'en med kode uden for netværket, og vi bruger en SSH-nøgle |
 
 ### Hvor længe skal data gemmes?
-På enhederne højst 1 minut. I databasen kun så længe, statistikken skal bruges, fx til projektets afslutning.
+På enhederne højst 1 minut. I databasen og i loggen på vores Pi kun så længe, statistikken skal bruges, fx til projektets afslutning. Loggen på Pi'en slettes med `rm -r /var/lib/mqtt-log/*`.
 
 ## Præcision
 Forventning: et par meters nøjagtighed. Vægge, mennesker og mobilens retning påvirker RSSI meget.
