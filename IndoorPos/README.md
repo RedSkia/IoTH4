@@ -164,15 +164,32 @@ Topic: `elever/<bruger>/anchors` (retained). Opstillingen, sendt når et anker k
 Viser positionerne på de 8×8 LED'er. Abonnerer på MQTT ligesom web-kortet, og arealet (rektanglet om ankrene) fylder hele skærmen med A1 øverst til venstre.
 - **Live:** hver enhed er én prik i sin egen farve, i samme rækkefølge som web-kortet (blå, orange, grøn …). Flere end 8 enheder bliver grå.
 - **Heatmap:** hvor enhederne har været mest de seneste 5 min (lys = meget).
-- **Joystick ind:** skift mellem de to. Ankrene er svage hvide prikker.
+- **Joystick ind:** skift mellem de to. **Op, højre, ned, venstre:** drej visningen 0, 90, 180 og 270 grader. Ankrene er svage hvide prikker.
+- **Stop** (Ctrl+C, `kill` eller `systemctl stop`): skærmen viser "Stop" og slukker.
 - Enheder med under 10 positioner (støj) vises ikke, ligesom på web-kortet.
 
 ```
 sudo apt install sense-hat python3-paho-mqtt
-git clone <repo> && cd IndoorPos        # og læg include/secrets.h ind, som på computeren
-python3 pi/sensehat.py                  # elever/<MQTT_USER>, eller fx: python3 pi/sensehat.py marcus
+git clone <repo> && cd IndoorPos/pi     # og læg include/secrets.h ind, som på computeren
+sudo make                               # installerer og starter servicen (alle targets)
 ```
-Pi'en skal være på et netværk, hvor `wilsons.local` kan nås. Sidder skærmen forkert i forhold til lokalet: ret `ROTATION` øverst i filen.
+| Kommando | Gør |
+|---|---|
+| `sudo make` | Alt: `broker`, `install`, `stop`, `start` |
+| `sudo make install` | Kommandoen `indoorpos-sensehat`, man page og service (starter ved boot) |
+| `sudo make stop` / `start` | Stop eller start servicen |
+| `indoorpos-sensehat -t marcus` | Kør i hånden (stop servicen først). Uden `-t`: `elever/<MQTT_USER>`. Ugyldigt topic = fejl |
+| `man indoorpos-sensehat` | Hjælp |
+
+Servicen afhænger af `mosquitto.service` (`Requires` + `After`): Mosquitto startes først, og stoppes den, stopper skærmen også.
+
+**Test uden gateway:** publicér selv en opstilling og en enhed, og se dem med `indoorpos-sensehat -t test`:
+```
+sed -n '/BEGIN/,/END/p' ../include/ca_cert.h > /tmp/ca.pem
+PUB="mosquitto_pub -h hjaltemarcus.local -p 8883 --cafile /tmp/ca.pem -u <bruger> -P <kode>"
+$PUB -r -t elever/test/anchors -m '{"anchors":[{"x":0,"y":0},{"x":2,"y":0},{"x":2,"y":2},{"x":0,"y":2}]}'
+for i in $(seq 30); do $PUB -t elever/test/position -m "{\"id\":\"test\",\"x\":$((i % 3)),\"y\":1}"; sleep 1; done
+```
 
 ## Test
 Matematikken testes på computeren med 2, 3, 4 og 6 ankre:

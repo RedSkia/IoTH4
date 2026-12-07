@@ -59,6 +59,11 @@ Kilde: https://s0ren.github.io/FAG_17682_IoT_II/Features/esp_now_mesh.html
 | Pi'en opdaterer sig selv fra GitHub | En systemd-timer henter `main` hvert 2. minut. Er der nye commits, opdateres koden, `npm ci` køres hvis `package.json` er ændret, og kun de services, hvis filer er ændret, genstartes. Så skal vi bare pushe |
 | Sense HAT og web-kort som services på Pi'en | Begge starter ved boot og genstarter selv. De kører som en egen bruger uden login, med adgang til I2C, framebuffer og joystick. `secrets.h` ligger på Pi'en uden for git |
 | Web-kortet på Pi'en bag kodeord | server.js svarer med vilje kun på `localhost`. På Pi'en står nginx foran på port 3000, kræver brugernavn og kodeord og præsenterer sig som `localhost` for appen. Så kan hele netværket se kortet, men kun med login |
+| Sense HAT som kommando og service (7. december) | `sudo make` i `pi/` installerer `indoorpos-sensehat` i `PATH`, en man page og en systemd-service, der afhænger af `mosquitto.service`. `-t <topic>` vælger gruppen, og et ugyldigt topic giver en fejl. SIGTERM og SIGINT fanges, så skærmen viser "Stop" og slukker, også ved `systemctl stop`. Uden det dør Python på SIGTERM uden at rydde op, og LED'erne bliver ved med at lyse. Joysticket drejer visningen |
+
+### systemd og init.d
+- **init.d:** et shell-script pr. service i `/etc/init.d` med `start` og `stop`. De startes ét ad gangen i en fast rækkefølge efter runlevel. Ingen overvågning: dør programmet, startes det ikke igen.
+- **systemd:** en unit-fil, der beskriver, hvad der skal køre. Starter flere services på én gang, kender afhængighederne (`Requires`, `After`), holder styr på alle processer, kan genstarte ved fejl (`Restart=`) og samler loggen (`journalctl`).
 
 ## Persondata (GDPR)
 

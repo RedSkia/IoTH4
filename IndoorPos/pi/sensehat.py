@@ -3,15 +3,19 @@
 # Viser positionerne fra en gateway på Sense HAT'ens 8×8 LED'er. Abonnerer på MQTT, ligesom web-kortet.
 #   Live:    hver enhed er én prik i sin egen farve (enheder set de seneste 30 s)
 #   Heatmap: hvor enhederne har været mest de seneste 5 min
-# Tryk joysticket ind for at skifte. Ankrene vises som svage hvide prikker.
+# Joystick: tryk ind = skift visning, op/højre/ned/venstre = drej 0/90/180/270 grader.
+# Ankrene vises som svage hvide prikker. Ctrl+C eller systemctl stop: viser "Stop" og slukker.
 # Indstillingerne læses fra ../include (config.h, secrets.h, ca_cert.h), så intet skal skrives to gange.
-#   python3 pi/sensehat.py            → elever/<MQTT_USER>
-#   python3 pi/sensehat.py marcus     → elever/marcus
+#   indoorpos-sensehat              → elever/<MQTT_USER>
+#   indoorpos-sensehat -t marcus    → elever/marcus
+# Installeres med "sudo make" i pi/ (se Makefile og man indoorpos-sensehat).
 
+import argparse
 import json
 import math
 import queue
 import re
+import signal
 import ssl
 import sys
 import time
@@ -21,7 +25,7 @@ from pathlib import Path
 ACTIVE_S   = 30                  # live: enheder set så længe siden vises
 HEAT_S     = 300                 # heatmap: så langt tilbage. Enheder, der ikke er set så længe, glemmes
 MIN_POINTS = 10                  # færre positioner = støj (samme grænse som web-kortet)
-ROTATION   = 0                   # 0, 90, 180 eller 270: drej, så A1 sidder i det rigtige hjørne
+ROTATIONS  = {'up': 0, 'right': 90, 'down': 180, 'left': 270}   # joystickets retninger
 
 # Samme farverækkefølge som web-kortet, men mættede, så de kan skelnes på LED'er
 COLOURS = [(0, 90, 255), (255, 80, 0), (0, 255, 140), (255, 200, 0),
@@ -119,7 +123,19 @@ def c_value(src, name):          # const char* const NAME = "værdi";  /  const 
 
 
 # ---------- Program ----------
+def stop(signum, frame):         # SIGTERM (systemctl stop, kill) og SIGINT (Ctrl+C)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)          # et ekstra Ctrl+C må ikke afbryde "Stop"
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sys.exit(0)                                            # hopper ud af løkken, så finally viser "Stop" og slukker
+
+
 def main():
+    parser = argparse.ArgumentParser(prog='indoorpos-sensehat', description='IndoorPos-positioner på Sense HAT')
+    parser.add_argument('-t', '--topic', help='fx marcus eller elever/marcus (standard: elever/<MQTT_USER>)')
+    args = parser.parse_args()
+    if args.topic is not None and not re.fullmatch(r'[\w.-]+(/[\w.-]+)*', args.topic):
+        parser.error(f'ugyldigt topic: {args.topic!r} (brug fx marcus eller elever/marcus)')   # afslutter med kode 2
+
     import paho.mqtt.client as mqtt
     from sense_hat import SenseHat
 
@@ -131,7 +147,7 @@ def main():
     ca       = re.search(r'R"PEM\((.*?)\)PEM"', read_include('ca_cert.h'), re.S)
     if not (user and password and ca):
         sys.exit('Mangler MQTT-login eller certifikat: læg include/secrets.h på Pi\'en (se README)')
-    name  = (sys.argv[1] if len(sys.argv) > 1 else user).strip('/')
+    name  = args.topic or user
     topic = name if '/' in name else f'elever/{name}'
 
     inbox = queue.SimpleQueue()                            # MQTT-tråden lægger ind, løkken nedenfor tager ud
@@ -156,7 +172,8 @@ def main():
     client.loop_start()                                    # forbinder (og genforbinder) i baggrunden
 
     sense = SenseHat()
-    sense.set_rotation(ROTATION)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     mode = 'live'
     try:
         while True:
@@ -164,16 +181,19 @@ def main():
             while not inbox.empty():
                 receive(*inbox.get(), now)
             for event in sense.stick.get_events():
-                if event.action == 'pressed' and event.direction == 'middle':
+                if event.action != 'pressed':
+                    continue
+                if event.direction == 'middle':                    # skift visning
                     mode = 'heat' if mode == 'live' else 'live'
                     sense.show_letter('H' if mode == 'heat' else 'L', HEAT[-1])
                     time.sleep(0.5)
+                else:                                              # drej visningen
+                    sense.set_rotation(ROTATIONS[event.direction])
             forget(now)
             sense.set_pixels(draw(mode, now))
             time.sleep(0.2)
-    except KeyboardInterrupt:
-        pass
     finally:
+        sense.show_message('Stop', scroll_speed=0.05, text_colour=(255, 0, 0))
         sense.clear()
         client.loop_stop()
 

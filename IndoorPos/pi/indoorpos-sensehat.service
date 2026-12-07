@@ -1,0 +1,14 @@
+# IndoorPos på Sense HAT som systemd-service. Installeres med "sudo make" i pi/.
+# Afhænger af brokeren (Mosquitto) på samme Pi: den startes først, og stoppes den, stopper denne også.
+[Unit]
+Description=IndoorPos på Sense HAT
+Requires=mosquitto.service
+After=mosquitto.service
+
+[Service]
+ExecStart=/usr/local/bin/indoorpos-sensehat
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -55,3 +55,9 @@ Pi'en henter selv den nyeste kode fra GitHub hvert 2. minut og genstarter det, d
 Sense HAT-programmet kører nu som en service på Pi'en og starter ved boot. Det er testet på den rigtige Pi: det forbinder til MQTT og tegner ankrene på LED'erne.
 Web-kortet kører også på Pi'en, bag et kodeord i nginx, så det kan ses fra alle computere på netværket: http://hjaltemarcus.local:3000.
 Pi'en kunne ikke slå sit eget navn hjaltemarcus.local op, så det står nu i /etc/hosts.
+
+## 7. december 2026
+Vi lavede kravene til Sense HAT-programmet færdige: det startes nu med navnet `indoorpos-sensehat`, og `-t <topic>` vælger gruppen. Et ugyldigt topic giver en fejl.
+Programmet fanger SIGTERM og SIGINT, så skærmen viser "Stop" og slukker, også når servicen stoppes. Før blev LED'erne ved med at lyse efter `systemctl stop`.
+Joysticket drejer nu visningen (op 0, højre 90, ned 180, venstre 270 grader), og tryk i midten skifter stadig mellem live og heatmap.
+Vi lavede en systemd-service, der afhænger af Mosquitto, en man page og en Makefile, der installerer, stopper og starter det hele med `sudo make`.

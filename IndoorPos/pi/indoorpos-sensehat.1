@@ -1,0 +1,28 @@
+.\" -*- coding: UTF-8 -*-
+.TH INDOORPOS-SENSEHAT 1 "December 2026" "IndoorPos"
+.SH NAVN
+indoorpos-sensehat \- viser IndoorPos-positioner på Sense HAT
+.SH SYNOPSIS
+.B indoorpos-sensehat
+[\fB\-t\fR \fItopic\fR]
+.SH BESKRIVELSE
+Abonnerer på \fItopic\fR/position og \fItopic\fR/anchors over MQTT med TLS og viser enhederne på de 8x8 LED'er.
+Login, broker og certifikat læses fra include/secrets.h, include/config.h og include/ca_cert.h.
+.SH TILVALG
+.TP
+\fB\-t\fR, \fB\-\-topic\fR \fItopic\fR
+Gruppen, der vises, fx marcus eller elever/marcus. Standard: elever/<MQTT_USER>.
+Et ugyldigt topic (fx elever/#) giver en fejl, og programmet afslutter.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Vis hjælp.
+.SH JOYSTICK
+Tryk ind: skift mellem live (hver enhed er én prik) og heatmap (de seneste 5 min).
+Op, højre, ned og venstre drejer visningen 0, 90, 180 og 270 grader.
+.SH SIGNALER
+SIGTERM (systemctl stop, kill) og SIGINT (Ctrl+C): viser "Stop" og slukker LED'erne.
+.SH SERVICE
+Kører som indoorpos-sensehat.service og afhænger af mosquitto.service.
+Stop servicen (sudo make stop), før programmet startes i hånden.
+.SH EXIT-KODER
+0 = stoppet, 1 = mangler login eller certifikat, 2 = ugyldigt tilvalg.
