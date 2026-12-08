@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from datetime import timedelta
 
-from serverrum import (Backend, Store, alarm_payload, downlink_message, interval_payload,
+from serverrum import (Backend, Store, alarm_payload, downlink_message, host_allowed, interval_payload,
                        next_alarm_state, parse_time, parse_uplink, start_web, utcnow)
 
 DEV = "gruppe-hjaltemarcus-uno"
@@ -120,6 +120,19 @@ class BackendTest(unittest.TestCase):
         for bad in (59, 3601, "300", 300.5, True, None):
             self.assertEqual(self.b.request_interval(bad, now=self.t)[0], 400, bad)
         self.assertEqual(self.sent, [])
+
+    def test_interval_quota_leaves_room_for_alarms(self):
+        codes = []
+        for sec in (120, 180, 240, 300):
+            codes.append(self.b.request_interval(sec, now=self.t)[0])
+            self.ttn_sent(2, interval_payload(sec))               # noden får hvert skift
+        self.assertEqual(codes, [202, 202, 202, 429])
+        # Et skift, der erstattes, før noden har hentet det, når aldrig radioen og koster ingen kvote
+        self.assertEqual(self.store.downlinks_last_24h(DEV, self.t, 2), 3)
+        for _ in range(7):                                    # 7 alarmskift kan stadig sendes
+            self.store.queue_downlink(DEV, 1, alarm_payload(True), 1, "test", self.t)
+            self.ttn_sent(1, alarm_payload(True))
+        self.assertEqual(self.store.downlinks_last_24h(DEV, self.t), 10)
 
     def test_failed_alarm_is_retried(self):
         self.feed([28])
@@ -240,6 +253,41 @@ class WebTest(unittest.TestCase):
             self.get("/../serverrum.py")
         with self.assertRaises(urllib.error.HTTPError):
             self.get("/%2e%2e/serverrum.py")
+
+    def raw(self, method, path, headers, body=None):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1])
+        c.putrequest(method, path, skip_host=True)
+        for k, v in headers.items():
+            c.putheader(k, v)
+        c.endheaders(body)
+        status = c.getresponse().status
+        c.close()
+        return status
+
+    def test_host_check_blocks_dns_rebinding(self):
+        self.assertEqual(self.raw("GET", "/api/status", {"Host": "hjaltemarcus.local:3002"}), 200)
+        self.assertEqual(self.raw("GET", "/api/status", {"Host": "10.233.209.123:3002"}), 200)
+        self.assertEqual(self.raw("GET", "/api/status", {"Host": "evil.example:3002"}), 421)
+        self.assertEqual(self.raw("GET", "/api/status", {}), 421)
+        body = json.dumps({"seconds": 5}).encode()
+        h = {"Host": "hjaltemarcus.local:3002", "Content-Type": "application/json", "Content-Length": str(len(body))}
+        self.assertEqual(self.raw("POST", "/api/interval", {**h, "Origin": "http://evil.example:3002"}, body), 403)
+        self.assertEqual(self.raw("POST", "/api/interval", {**h, "Origin": "http://hjaltemarcus.local:3002"}, body), 400)
+        self.assertEqual(self.raw("POST", "/api/interval", {**h, "Host": "evil.example"}, body), 421)
+
+    def test_host_allowed(self):
+        for ok in ("hjaltemarcus.local", "HJALTEMARCUS.local:3002", "localhost:3003", "127.0.0.1:1",
+                   "http://10.0.0.5:3002", "[::1]:3002", "hjaltemarcus.local."):
+            self.assertTrue(host_allowed(ok), ok)
+        for bad in (None, "", "evil.example", "hjaltemarcus.local.evil.example", "http://evil.example",
+                    "10.0.0.5.evil.example"):
+            self.assertFalse(host_allowed(bad), bad)
+
+    def test_bad_hours_is_400(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get("/api/temperature?hours=abc")
+        self.assertEqual(e.exception.code, 400)
 
     def test_post_requires_json(self):
         self.assertEqual(self.post({"seconds": 300}, ctype="text/plain"), 404)

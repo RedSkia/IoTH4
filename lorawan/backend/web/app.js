@@ -69,7 +69,10 @@ function renderStatus(s) {
 
   const dl = s.downlinks;
   $('downlinks').textContent = `${dl.used_24h} / ${dl.limit}`;
-  $('downlinks-sub').textContent = dl.pending.length ? `${dl.pending.length} venter i kø hos TTN` : 'ingen i kø';
+  $('downlinks-sub').textContent = [
+    dl.pending.length ? `${dl.pending.length} venter i kø hos TTN` : 'ingen i kø',
+    `intervalskift ${dl.interval_used_24h} / ${dl.interval_limit}`,
+  ].join(' · ');
 
   updateCalc();
 }

@@ -8,6 +8,7 @@ Downlinks:
 Opsætning læses fra miljøvariabler (se .env.example). API-nøglen må aldrig stå i koden.
 """
 import base64
+import ipaddress
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ log = logging.getLogger("serverrum")
 ALARM_PORT = 1
 INTERVAL_PORT = 2
 DOWNLINK_LIMIT_24H = 10          # TTN fair use: ca. 10 downlinks pr. node pr. døgn
+INTERVAL_LIMIT_24H = 3           # dashboardet må højst bruge 3, så der altid er 7 tilbage til alarmer
 INTERVAL_MIN_S = 60              # firmwaren tillader 10 s, men under 60 s er alt for meget airtime
 INTERVAL_MAX_S = 3600
 AIRTIME_S = 0.05                 # 2 bytes på SF7, målt af TTN til 46 ms
@@ -238,10 +240,11 @@ class Store:
                       (device_id, ALARM_PORT))
         return bool(rows[0][0]) if rows else False
 
-    def downlinks_last_24h(self, device_id, now):
-        """Downlinks der er sendt eller stadig venter. Erstattede nåede aldrig radioen."""
+    def downlinks_last_24h(self, device_id, now, port=None):
+        """Downlinks der er sendt eller stadig venter (evt. kun på én port). Erstattede nåede aldrig radioen."""
         return self.q("SELECT COUNT(*) FROM downlinks WHERE device_id=? AND created_at>=? "
-                      "AND status IN ('queued','sent')", (device_id, iso(now - timedelta(hours=24))))[0][0]
+                      "AND status IN ('queued','sent') AND (? IS NULL OR f_port=?)",
+                      (device_id, iso(now - timedelta(hours=24)), port, port))[0][0]
 
     def queue_downlink(self, device_id, port, payload, value, reason, now):
         with self.lock:
@@ -373,6 +376,9 @@ class Backend:
         if not isinstance(seconds, int) or isinstance(seconds, bool) or not INTERVAL_MIN_S <= seconds <= INTERVAL_MAX_S:
             return 400, f"Intervallet skal være et helt antal sekunder fra {INTERVAL_MIN_S} til {INTERVAL_MAX_S}"
         with self.store.lock:
+            if self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT) >= INTERVAL_LIMIT_24H:
+                return 429, (f"Højst {INTERVAL_LIMIT_24H} intervalskift pr. døgn, "
+                             "så der altid er downlinks tilbage til alarmer")
             if self._quota_left(now) <= 0:
                 return 429, f"Grænsen på {DOWNLINK_LIMIT_24H} downlinks pr. døgn er nået"
             self.store.queue_downlink(self.device_id, INTERVAL_PORT, interval_payload(seconds), seconds,
@@ -440,12 +446,39 @@ class Backend:
                              "fair_use_s": FAIR_USE_AIRTIME_S, "airtime_s": AIRTIME_S},
                 "downlinks": {"used_24h": self.store.downlinks_last_24h(self.device_id, now),
                               "limit": DOWNLINK_LIMIT_24H,
+                              "interval_used_24h": self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT),
+                              "interval_limit": INTERVAL_LIMIT_24H,
                               "pending": [dict(r) for r in pending]},
             }
 
 
 # --- web-dashboard ------------------------------------------------------------
 WEB_DIR = Path(__file__).with_name("web")
+# DNS rebinding: en fremmed side kan få browseren til at kalde dashboardet under sit eget domænenavn.
+# Derfor accepteres kun disse navne (og rene IP-adresser, som ikke kan rebindes) i Host og Origin.
+ALLOWED_HOSTS = {h.strip().lower() for h in
+                 os.environ.get("ALLOWED_HOSTS", "hjaltemarcus.local,localhost,127.0.0.1").split(",") if h.strip()}
+
+
+def host_allowed(value):
+    """'hjaltemarcus.local:3002', 'http://10.0.0.5:3002', '[::1]:3002' -> True. Port og skema er ligegyldige.
+    Rene IP-adresser er altid i orden: DNS rebinding kræver et domænenavn."""
+    if not value:
+        return False
+    try:
+        host = urlparse(value if "://" in value else "//" + value).hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    host = host.lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return host in ALLOWED_HOSTS
+
+
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8"}
 
@@ -466,10 +499,21 @@ def make_handler(backend):
             self.end_headers()
             self.wfile.write(data)
 
+        def host_ok(self):
+            if host_allowed(self.headers.get("Host")):
+                return True
+            self.send(421, {"error": "ukendt værtsnavn"})
+            return False
+
         def do_GET(self):
+            if not self.host_ok():
+                return
             url = urlparse(self.path)
             qs = parse_qs(url.query)
-            hours = min(max(float(qs.get("hours", ["24"])[0]), 0.25), 24 * 31)
+            try:
+                hours = min(max(float(qs.get("hours", ["24"])[0]), 0.25), 24 * 31)
+            except ValueError:
+                return self.send(400, {"error": "hours skal være et tal"})
             since = utcnow() - timedelta(hours=hours)
             if url.path == "/api/status":
                 return self.send(200, backend.status())
@@ -487,9 +531,14 @@ def make_handler(backend):
             self.send(200, file.read_bytes(), CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
 
         def do_POST(self):
+            if not self.host_ok():
+                return
             # Kræver JSON: en almindelig HTML-formular fra en anden side kan ikke sende det (CSRF).
             if self.path != "/api/interval" or not self.headers.get("Content-Type", "").startswith("application/json"):
                 return self.send(404, {"error": "findes ikke"})
+            origin = self.headers.get("Origin")
+            if origin is not None and not host_allowed(origin):
+                return self.send(403, {"error": "fremmed Origin"})
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
                 seconds = body["seconds"]

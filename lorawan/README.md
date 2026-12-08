@@ -31,8 +31,8 @@ The Things Uno + DS1820 --LoRa--> gateways --> TTN (payload formatter)
 | Web-dashboard med temperatur og graf | `http://hjaltemarcus.local:3002`. Viser temperatur nu, alarm, interval og downlinks. Grafen har periodevalg (1 t, 6 t, 24 t, 7 d) og alarmgrænserne som stiplede linjer. Hold musen over for præcise værdier, eller brug *Vis tabel*. Lyst og mørkt tema følger systemet. |
 | Heartbeat efter 5 min | Backenden tjekker hvert 15. s. Er der ingen uplink i 5 min (eller 2 × intervallet + 30 s, hvis det er større), logges en advarsel, og dashboardet bliver rødt. Grafen brydes, hvor der mangler data. |
 | RSSI og SNR pr. gateway | Gemmes fra `rx_metadata` for hver uplink. Dashboardet viser for hver gateway: andel hørte uplinks, seneste og gennemsnitlig RSSI og SNR, min/max og sidst hørt. |
-| Måleinterval via downlink på port 2 | Fra dashboardet (60–3600 s). Viser beskeder pr. døgn og airtime mod de 30 s fair use, før man sender. Intervallet regnes først som skiftet, når TTN melder, at noden har fået det. |
-| Unit tests af decoderen | `cd ttn && node --test` (6 tests af formatteren, bl.a. opgavens eksempler, negative værdier og int16-grænser). Backenden: `cd backend && python -m unittest test_serverrum.py` (21 tests: parsing, hysterese, kø, fair use, heartbeat og web-API). |
+| Måleinterval via downlink på port 2 | Fra dashboardet (60–3600 s, højst 3 skift pr. døgn). Viser beskeder pr. døgn og airtime mod de 30 s fair use, før man sender. Intervallet regnes først som skiftet, når TTN melder, at noden har fået det. |
+| Unit tests af decoderen | `cd ttn && node --test` (6 tests af formatteren, bl.a. opgavens eksempler, negative værdier og int16-grænser). Backenden: `cd backend && python -m unittest test_serverrum.py` (28 tests: parsing, hysterese, kø, fair use, heartbeat, sensorfejl og web-API). |
 
 ## Start
 
@@ -74,4 +74,6 @@ Databasen ligger i `/var/lib/serverrum/serverrum.db`.
 - AppKey ligger i `firmware/include/secrets.h`, og API-nøglen ligger i `.env` eller `/etc/serverrum/env`. Begge er i `.gitignore`.
 - API-nøglen skal kun have rettighederne *Read application traffic* og *Write downlink application traffic*.
 - Dashboardet lytter kun på `127.0.0.1`, og nginx viser det på netværket. Login er slået fra, så alle på netværket kan se det og skifte interval. Login slås til igen ved at fjerne `#` foran `auth_basic` i `nginx-serverrum.conf`.
-- Intervalknappen kræver en JSON-request, så en anden hjemmeside ikke kan bruge jeres downlinks via browseren (CSRF).
+- Intervalknappen kræver en JSON-request, så en almindelig formular på en anden hjemmeside ikke kan bruge jeres downlinks (CSRF).
+- Backenden afviser forespørgsler, hvis `Host` ikke er `hjaltemarcus.local`, `localhost` eller en IP-adresse, og POST med fremmed `Origin`. Det stopper DNS rebinding, hvor en fremmed side kalder dashboardet under sit eget domænenavn. nginx sender browserens `Host` videre (`proxy_set_header Host $http_host`). Flere navne kan tilføjes med `ALLOWED_HOSTS`.
+- Dashboardet må højst bruge 3 downlinks pr. døgn til intervalskift. Så er der altid 7 tilbage til alarmer, også hvis nogen trykker på knappen igen og igen.
