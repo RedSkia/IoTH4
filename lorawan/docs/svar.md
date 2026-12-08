@@ -213,12 +213,26 @@ I drift ville vi vælge fx hvert 5. minut og kun sende downlink, når alarmen sk
 
 **4. Hvor lang tid før LED'en tænder, når sensoren varmes op?**
 
-**[MÅLING]** Forventet: op til 2 × sendeintervallet (ca. 2 min).
-Den nye temperatur sendes først ved næste uplink. Downlinken venter så til uplinken efter.
+**Ca. 5 s efter den første varme måling.** Vores varmetest (dansk tid):
+
+| Tid | Hændelse |
+|---|---|
+| 10:34:15 | 22,50 °C (stuetemperatur) |
+| 10:35:21,8 | 29,06 °C: uplink over 27 °C |
+| 10:35:22,0 | Backenden lægger alarm TIL i kø (0,1 s senere) |
+| 10:35:26,6 | TTN sender downlinken, og LED'en tænder (4,7 s efter uplinken) |
+| 10:37:32 | 27,88 °C: alarmen er stadig TIL (FRA først under 26 °C) |
+| 10:38:37,4 | 25,81 °C: backenden lægger alarm FRA i kø |
+| 10:39:42,6 | Næste uplink (24,75 °C) |
+| 10:39:47,4 | TTN sender FRA, og LED'en slukker (70 s efter uplinken på 25,81 °C) |
+
+TIL nåede med i samme uplinks vindue: TTN åbner RX1 5 s efter uplinken, og alarmen lå i kø inden da.
+FRA nåede det ikke og ventede til næste uplink. Det er Class A: en downlink kan kun komme lige efter en uplink.
+Fra temperaturen ændrer sig, tager det altså mellem ca. 5 s og 2 × sendeintervallet.
 
 **5. Hvorfor tænder LED'en ikke med det samme? (Class A)**
 
-En Class A-node lytter kun i RX1 og RX2, 1–2 s efter hver uplink.
+En Class A-node lytter kun i RX1 og RX2 lige efter hver uplink, hos TTN 5 og 6 s efter.
 Alarmen venter i kø hos TTN, til noden sender igen.
 
 **6. Hvor mange gateways modtog beskederne? Hvorfor ender data ét sted?**
