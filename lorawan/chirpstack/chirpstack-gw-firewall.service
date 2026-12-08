@@ -1,0 +1,13 @@
+[Unit]
+Description=Firewall: kun Kerlink-gatewayen maa bruge ChirpStack Gateway Bridge (:3011)
+Before=chirpstack-gateway-bridge.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/chirpstack-gateway-bridge/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet chirpstack_gw
+
+[Install]
+WantedBy=multi-user.target

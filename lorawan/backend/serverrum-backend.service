@@ -1,0 +1,27 @@
+[Unit]
+Description=Serverrumsovervaagning: TTN/ChirpStack -> SQLite, alarm-downlink og dashboard (http://hjaltemarcus.local:3002)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=serverrum
+Group=serverrum
+# NETWORK=chirpstack + CS_APP_ID, CS_DEV_EUI, CS_API_TOKEN (eller NETWORK=ttn + TTN_*), se .env.example.
+# Ejer root, mode 600. Opstartsrækkefølge: lorawan/chirpstack/systemd/serverrum-backend.service.d-opstart.conf
+EnvironmentFile=/etc/serverrum/env
+Environment=DB_PATH=/var/lib/serverrum/serverrum.db
+Environment=PYTHONUNBUFFERED=1
+# Dashboardet lytter kun lokalt. nginx viser det paa port 3002 (/etc/nginx/sites-available/serverrum).
+Environment=WEB_PORT=3003
+ExecStart=/usr/bin/python3 /opt/serverrum/serverrum.py
+Restart=always
+RestartSec=10
+StateDirectory=serverrum
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

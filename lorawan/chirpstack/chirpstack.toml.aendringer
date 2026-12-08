@@ -1,0 +1,18 @@
+# Ændringer i /etc/chirpstack/chirpstack.toml i forhold til pakkens standard (original: chirpstack.toml.orig).
+# Hemmeligheder står IKKE her: db-password ligger i /root/chirpstack/db-password, secret er genereret med openssl.
+
+[postgresql]
+  dsn = "postgres://chirpstack:<db-password>@localhost/chirpstack?sslmode=disable"
+
+[network]
+  enabled_regions = ["eu868"]          # kun EU868
+
+[api]
+  bind = "0.0.0.0:8090"                # web-UI og API. 8080 bruges allerede af MQTT-loggen (nginx)
+  secret = "<openssl rand -base64 32>"
+
+[integration.mqtt]
+  server = "tcp://127.0.0.1:1884/"     # egen broker kun til ChirpStack (mosquitto-chirpstack.service)
+  json = true                          # backenden læser JSON
+
+# region_eu868.toml: [regions.gateway.backend.mqtt] server = "tcp://127.0.0.1:1884", topic_prefix = "eu868"

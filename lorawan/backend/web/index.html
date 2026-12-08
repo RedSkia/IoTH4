@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Serverrum</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Serverrum</h1>
+      <span class="subtitle muted" id="device">…</span>
+    </div>
+    <span class="pill demo" id="demo" hidden>Simulerede data (demo)</span>
+    <span class="pill" id="heartbeat" role="status">Venter på data…</span>
+  </header>
+
+  <main>
+    <section class="tiles" aria-label="Status">
+      <div class="card tile">
+        <div class="label">Temperatur nu</div>
+        <div class="value hero" id="temp">–</div>
+        <div class="sub" id="temp-age">&nbsp;</div>
+      </div>
+      <div class="card tile">
+        <div class="label">Alarm</div>
+        <div class="value"><span class="status" id="alarm">–</span></div>
+        <div class="sub" id="alarm-sub">&nbsp;</div>
+      </div>
+      <div class="card tile">
+        <div class="label">Sendeinterval</div>
+        <div class="value" id="interval">–</div>
+        <div class="sub" id="interval-sub">&nbsp;</div>
+      </div>
+      <div class="card tile">
+        <div class="label">Downlinks seneste døgn</div>
+        <div class="value" id="downlinks">–</div>
+        <div class="sub" id="downlinks-sub">&nbsp;</div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="chart-title">
+      <div class="card-head">
+        <h2 id="chart-title">Temperatur <span class="muted">°C</span></h2>
+        <div class="seg" id="range" role="group" aria-label="Periode">
+          <button data-hours="1">1 t</button>
+          <button data-hours="6">6 t</button>
+          <button data-hours="24" aria-pressed="true">24 t</button>
+          <button data-hours="168">7 d</button>
+        </div>
+        <button class="btn" id="table-toggle" aria-pressed="false">Vis tabel</button>
+      </div>
+      <div class="chart" id="chart"></div>
+      <div class="table-wrap points" id="points" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="gw-title">
+      <div class="card-head">
+        <h2 id="gw-title">Gateways</h2>
+        <span class="muted" id="gw-sub"></span>
+      </div>
+      <div class="table-wrap" id="gateways"></div>
+    </section>
+
+    <section class="row2">
+      <div class="card" aria-labelledby="iv-title">
+        <div class="card-head"><h2 id="iv-title">Skift måleinterval</h2><span class="muted">downlink på port 2</span></div>
+        <form id="interval-form" class="form-row">
+          <label for="seconds">Sekunder</label>
+          <input id="seconds" type="number" min="2" max="3600" step="1" value="300" required>
+          <button class="btn primary" type="submit">Send til noden</button>
+        </form>
+        <div class="calc muted" id="calc"></div>
+        <div class="msg" id="iv-msg" role="status"></div>
+        <p class="muted">Noden er Class A og lytter kun lige efter sine egne uplinks, så det nye interval
+          virker først efter næste måling. Hver kommando bruger én af de 10 downlinks pr. døgn.</p>
+      </div>
+      <div class="card" aria-labelledby="log-title">
+        <div class="card-head"><h2 id="log-title">Downlinks og hændelser</h2></div>
+        <ul class="log" id="log"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

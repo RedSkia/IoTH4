@@ -10,7 +10,8 @@ TheThingsNetwork ttn(loraSerial, debugSerial, TTN_FP_EU868);
 
 OneWire oneWire(2);             // DS1820 data på D2 + 4,7k pull-up til 5V
 DallasTemperature sensors(&oneWire);
-unsigned long interval = 60000; // 60 s i undervisningen
+unsigned long interval = 2000;  // pause efter en sendt måling. Loven (1 % duty cycle) håndhæves af RN2483,
+                                // som afviser med no_free_ch, når der ikke er en ledig kanal. Målt: ca. hver 9. s.
 
 void onDownlink(const uint8_t *data, size_t size, port_t port);
 
@@ -39,7 +40,12 @@ void loop() {
   debugSerial.println(c);
   int16_t t = round(c * 100);   // 23.50 °C -> 2350
   byte payload[2] = { highByte(t), lowByte(t) };
-  ttn.sendBytes(payload, sizeof(payload), 1);
+  if (ttn.sendBytes(payload, sizeof(payload), 1) == TTN_ERROR_SEND_COMMAND_FAILED) {
+    // Typisk no_free_ch: alle kanaler har brugt deres duty cycle. Mål igen om 1 s i stedet for at
+    // vente hele intervallet, så den nyeste temperatur sendes, så snart RN2483 tillader det.
+    delay(1000);
+    return;
+  }
   delay(interval);
 }
 
@@ -56,7 +62,7 @@ void onDownlink(const uint8_t *data, size_t size, port_t port) {
     }
   } else if (port == 2 && size == 2) {  // nyt interval i sekunder [hi, lo]
     uint16_t s = (data[0] << 8) | data[1];
-    if (s >= 10) {                      // under 10 s ignoreres (beskytter mod for tæt sending)
+    if (s >= 2) {                       // under 2 s ignoreres: så ville noden sende mere end loven tillader
       interval = s * 1000UL;
       debugSerial.print("Nyt interval: ");
       debugSerial.print(s);

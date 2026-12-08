@@ -1,0 +1,14 @@
+[Unit]
+Description=Mosquitto kun til ChirpStack (127.0.0.1:1884)
+After=network.target
+Before=chirpstack.service chirpstack-gateway-bridge.service
+
+[Service]
+Type=simple
+User=mosquitto
+ExecStart=/usr/sbin/mosquitto -c /etc/mosquitto-chirpstack/mosquitto.conf
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

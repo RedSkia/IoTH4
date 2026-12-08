@@ -1,0 +1,40 @@
+# ChirpStack Gateway Bridge paa Pi'en (/etc/chirpstack-gateway-bridge/chirpstack-gateway-bridge.toml, uden kommentarer).
+# Kerlink-gatewayen forbinder med Basic Station til ws://<pi>:3011. LoRa-std- og FSK-kanalen er slaaet fra (0),
+# fordi Kerlinks lorad afviser dem, og noden kun bruger 125 kHz-kanalerne.
+[general]
+log_level=4
+[backend]
+type="basic_station"
+  [backend.basic_station]
+  bind=":3011"
+  tls_cert=""
+  tls_key=""
+  ca_cert=""
+  stats_interval="30s"
+  ping_interval="1m0s"
+  timesync_interval="1h0m0s"
+  read_timeout="1m5s"
+  write_timeout="1s"
+  region="EU868"
+  frequency_min=863000000
+  frequency_max=870000000
+    [[backend.basic_station.concentrators]]
+      [backend.basic_station.concentrators.multi_sf]
+      frequencies=[868100000, 868300000, 868500000, 867100000, 867300000, 867500000, 867700000, 867900000]
+      [backend.basic_station.concentrators.lora_std]
+      frequency=0
+      bandwidth=0
+      spreading_factor=0
+      [backend.basic_station.concentrators.fsk]
+      frequency=0
+[integration]
+marshaler="protobuf"
+  [integration.mqtt]
+  event_topic_template="eu868/gateway/{{ .GatewayID }}/event/{{ .EventType }}"
+  command_topic_template="eu868/gateway/{{ .GatewayID }}/command/#"
+  [integration.mqtt.auth]
+  type="generic"
+    [integration.mqtt.auth.generic]
+    servers=["tcp://127.0.0.1:1884"]
+    username=""
+    password=""
