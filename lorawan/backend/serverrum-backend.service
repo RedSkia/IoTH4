@@ -1,5 +1,5 @@
 [Unit]
-Description=Serverrumsovervaagning: TTN -> SQLite, alarm-downlink og dashboard (http://hjaltemarcus.local:3002)
+Description=Serverrumsovervaagning: TTN/ChirpStack -> SQLite, alarm-downlink og dashboard (http://hjaltemarcus.local:3002)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,8 @@ Wants=network-online.target
 Type=simple
 User=serverrum
 Group=serverrum
-# TTN_APP_ID, TTN_DEVICE_ID, TTN_API_KEY (+ evt. ALARM_ON/ALARM_OFF). Ejer root, mode 600.
+# NETWORK=chirpstack + CS_APP_ID, CS_DEV_EUI, CS_API_TOKEN (eller NETWORK=ttn + TTN_*), se .env.example.
+# Ejer root, mode 600. Opstartsrækkefølge: lorawan/chirpstack/systemd/serverrum-backend.service.d-opstart.conf
 EnvironmentFile=/etc/serverrum/env
 Environment=DB_PATH=/var/lib/serverrum/serverrum.db
 Environment=PYTHONUNBUFFERED=1

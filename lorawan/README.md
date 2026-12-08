@@ -43,6 +43,9 @@ journalctl -u serverrum-backend -f       # skal vise "Forbundet til ChirpStack"
 ```
 Åbn derefter http://hjaltemarcus.local:3002. Med `NETWORK=ttn` bruger backenden TTN i stedet.
 
+**Genstart af Pi'en**
+Alt starter selv (systemd, ingen Docker): PostgreSQL og Redis → `mosquitto-chirpstack` → `chirpstack` → `chirpstack-gateway-bridge` og `chirpstack-rest-api` → `serverrum-backend`. Rækkefølgen står i [chirpstack/systemd/](chirpstack/systemd/). Status: `systemctl status 'chirpstack*' serverrum-backend`.
+
 **Uden radio** (simulerede data): `cd backend && python demo.py` → http://127.0.0.1:3003
 
 **Tests:** `cd ttn && node --test` og `cd backend && python -m unittest test_serverrum.py`

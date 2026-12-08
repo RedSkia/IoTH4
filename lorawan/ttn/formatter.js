@@ -1,6 +1,7 @@
-// Payload formatter til TTN: kopiér hele filen ind under enheden -> Payload formatters ->
-// Uplink/Downlink -> Custom JavaScript formatter. (Linjen nederst gør filen testbar i Node,
-// TTN ignorerer den.)
+// Codec/payload formatter. Samme fil virker begge steder:
+// - ChirpStack: device profile -> Codec -> JavaScript functions (cs_setup.py lægger den ind).
+// - TTN: enheden -> Payload formatters -> Uplink/Downlink -> Custom JavaScript formatter.
+// (Linjen nederst gør filen testbar i Node, netværksserveren ignorerer den.)
 
 // Uplink port 1: temperatur som int16 x 100, big-endian. 09 2E -> 23.5, FE 0C -> -5
 function decodeUplink(input) {

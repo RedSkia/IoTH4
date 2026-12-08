@@ -1,4 +1,4 @@
-"""Dashboard med SIMULEREDE data, uden TTN: python demo.py  ->  http://127.0.0.1:3003
+"""Dashboard med SIMULEREDE data, uden radio og netværksserver: python demo.py  ->  http://127.0.0.1:3003
 
 Laver demo.db med et døgns målinger hvert 60. s, hvor serverrummet bliver varmt et par gange,
 så alarm, downlinks og heartbeat kan ses. Siden viser tydeligt, at data er simuleret.
