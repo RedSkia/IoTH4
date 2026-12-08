@@ -1,11 +1,3 @@
-# Svar på spørgsmål: LoRaWAN-opgaverne
-
-Svar på spørgsmålene i [kursets opgaver](https://s0ren.github.io/FAG-17683-IoT_og_Embeddede_Linux_systemer/Opgaver/).
-Målingerne er fra 8. december 2026. **[MÅLING]** mangler stadig.
-Gatewayens logs er i UTC, og TTN Console viser dansk tid (UTC+1).
-
----
-
 ## LoRaWAN-opgave 00: Jeres node på TTN
 
 **1. Gateway, RSSI og SNR? Hvad sker der længere væk?**
@@ -16,7 +8,6 @@ Uplink `f_cnt: 2` fra `gruppe-hjaltemarcus-uno`:
 |---|---|---|---|---|
 | ca. 5 m | `tec-kerlink-09164a` (vores) | −35,2 dBm | 9,9 dB | SF7 |
 | samme lokale | `tec-kerlink-091633` (underviserens) | −39 dBm | 12,2 dB | SF7 |
-| **[MÅLING]** m | **[MÅLING]** | **[MÅLING]** | **[MÅLING]** | **[MÅLING]** |
 
 Signalet er meget stærkt. Grænsen er ca. −120 dBm.
 Længere væk falder RSSI og SNR. LoRa kan dog modtage helt ned til SNR ca. −7,5 dB på SF7 og −20 dB på SF12.
