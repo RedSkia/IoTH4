@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from datetime import timedelta
 
-from serverrum import (Backend, Store, alarm_payload, downlink_message, host_allowed, interval_payload,
+from serverrum import (Backend, ChirpStackDownlinks, parse_chirpstack_uplink, Store, alarm_payload, downlink_message, host_allowed, interval_payload,
                        next_alarm_state, parse_time, parse_uplink, start_web, utcnow)
 
 DEV = "gruppe-hjaltemarcus-uno"
@@ -293,6 +293,55 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post({"seconds": 300}, ctype="text/plain"), 404)
         self.assertEqual(self.post({"seconds": 5}), 400)
         self.assertEqual(self.post({"seconds": 300}), 202)
+
+
+class ChirpStackTest(unittest.TestCase):
+    UP = {"time": "2026-12-08T10:00:00.123456789+00:00", "fCnt": 7,
+          "deviceInfo": {"deviceName": "gruppe-hjaltemarcus-uno", "devEui": "0004a30b001c5968"},
+          "object": {"temperature": 23.45},
+          "rxInfo": [{"gatewayId": "7276ff003909164a", "rssi": -60, "snr": 9.5}]}
+
+    def test_parse_uplink(self):
+        m = parse_chirpstack_uplink(self.UP)
+        self.assertEqual(m["device_id"], "gruppe-hjaltemarcus-uno")
+        self.assertEqual(m["temperature"], 23.45)
+        self.assertTrue(m["sensor_ok"])
+        self.assertEqual(m["f_cnt"], 7)
+        self.assertEqual(m["gateways"], [{"gateway_id": "7276ff003909164a", "rssi": -60, "snr": 9.5}])
+
+    def test_parse_uplink_without_codec(self):
+        self.assertIsNone(parse_chirpstack_uplink({"time": "2026-12-08T10:00:00Z", "data": "CSk="}))
+
+    def test_sensor_error(self):
+        m = parse_chirpstack_uplink(dict(self.UP, object={"temperature": -127}))
+        self.assertFalse(m["sensor_ok"])
+
+    def test_downlinks_flush_then_publish_and_txack(self):
+        published, flushed = [], []
+        cs = ChirpStackDownlinks(lambda t, b: published.append((t, json.loads(b))), "app", "0004a30b001c5968",
+                                 "http://x/api", "tok", flush=lambda: flushed.append(1))
+        cs.send(downlink_message([(1, alarm_payload(True)), (2, interval_payload(300))]))
+        self.assertEqual(len(flushed), 1)
+        self.assertEqual([b["fPort"] for _, b in published], [1, 2])
+        self.assertEqual(published[0][0], "application/app/device/0004a30b001c5968/command/down")
+        self.assertFalse(published[0][1]["confirmed"])
+        ev = cs.txack({"queueItemId": published[1][1]["id"]})
+        self.assertEqual(ev, {"downlink_sent": {"f_port": 2, "frm_payload": published[1][1]["data"]}})
+        self.assertIsNone(cs.txack({"queueItemId": published[1][1]["id"]}))   # kun én gang
+        # Ny afsendelse erstatter køen: gamle id'er glemmes
+        cs.send(downlink_message([(1, alarm_payload(False))]))
+        self.assertIsNone(cs.txack({"queueItemId": published[0][1]["id"]}))
+
+    def test_backend_marks_sent_on_txack(self):
+        store = Store(":memory:")
+        published = []
+        cs = ChirpStackDownlinks(lambda t, b: published.append(json.loads(b)), "app", "eui", "http://x", "t",
+                                 flush=lambda: None)
+        b = Backend(store, "gruppe-hjaltemarcus-uno", publish=cs.send)
+        b.on_uplink(parse_chirpstack_uplink(dict(self.UP, object={"temperature": 30.0})))
+        self.assertEqual(len(store.pending("gruppe-hjaltemarcus-uno")), 1)
+        b.on_downlink_event("sent", cs.txack({"queueItemId": published[-1]["id"]}))
+        self.assertEqual(store.pending("gruppe-hjaltemarcus-uno"), [])
 
 
 if __name__ == "__main__":

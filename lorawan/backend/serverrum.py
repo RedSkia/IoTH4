@@ -1,4 +1,4 @@
-"""Serverrumsovervågning: henter temperaturer fra TTN via MQTT, gemmer dem i SQLite,
+"""Serverrumsovervågning: henter temperaturer fra TTN eller ChirpStack via MQTT, gemmer dem i SQLite,
 sender alarm-downlinks og viser et web-dashboard.
 
 Downlinks:
@@ -17,6 +17,8 @@ import sqlite3
 import statistics
 import sys
 import threading
+import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -130,6 +132,65 @@ def parse_uplink(msg):
             for g in up.get("rx_metadata", [])
         ],
     }
+
+
+def parse_chirpstack_uplink(msg, device_name=None):
+    """ChirpStack v4 (MQTT-integration, JSON) -> samme dict som parse_uplink."""
+    temp = (msg.get("object") or {}).get("temperature")
+    if temp is None:
+        return None
+    info = msg.get("deviceInfo", {})
+    received = parse_time(msg["time"]) if msg.get("time") else utcnow()
+    return {
+        "device_id": device_name or info.get("deviceName") or info.get("devEui"),
+        "received_at": iso(received),
+        "temperature": float(temp),
+        "sensor_ok": float(temp) not in SENSOR_ERRORS,
+        "f_cnt": msg.get("fCnt"),
+        "gateways": [{"gateway_id": g.get("gatewayId"), "rssi": g.get("rssi"), "snr": g.get("snr")}
+                     for g in msg.get("rxInfo", [])],
+    }
+
+
+class ChirpStackDownlinks:
+    """ChirpStack har ingen down/replace. Vi tømmer køen via REST-API'et og lægger hele den ventende kø
+    ind igen via MQTT. Hvert element får et id, så txack (sendt til noden) kan kobles til den rigtige downlink."""
+
+    def __init__(self, publish_mqtt, app_id, dev_eui, api_url, api_token, flush=None):
+        self.publish_mqtt, self.app_id, self.dev_eui = publish_mqtt, app_id, dev_eui
+        self.api_url, self.api_token = api_url.rstrip("/"), api_token
+        self.flush = flush or self._flush_rest
+        self.ids = {}                       # queueItemId -> (f_port, base64-payload)
+
+    @property
+    def topic(self):
+        return f"application/{self.app_id}/device/{self.dev_eui}/command/down"
+
+    def _flush_rest(self):
+        req = urllib.request.Request(f"{self.api_url}/devices/{self.dev_eui}/queue", method="DELETE",
+                                     headers={"Authorization": f"Bearer {self.api_token}"})
+        urllib.request.urlopen(req, timeout=10).read()
+
+    def send(self, body):
+        """body = downlink_message(...), samme som til TTN's down/replace."""
+        try:
+            self.flush()
+        except Exception as e:            # ellers ville vi lægge køen oven i den gamle
+            log.error("Kunne ikke tømme ChirpStack-køen (%s): downlinks sendes ved næste forsøg", e)
+            return
+        self.ids.clear()
+        for d in body["downlinks"]:
+            qid = str(uuid.uuid4())
+            self.ids[qid] = (d["f_port"], d["frm_payload"])
+            self.publish_mqtt(self.topic, json.dumps({"id": qid, "devEui": self.dev_eui, "confirmed": False,
+                                                      "fPort": d["f_port"], "data": d["frm_payload"]}))
+
+    def txack(self, msg):
+        """ChirpStack sendte downlinken til noden. Returnerer TTN-formatet, som Backend.on_downlink_event forstår."""
+        item = self.ids.pop(msg.get("queueItemId"), None)
+        if not item:
+            return None
+        return {"downlink_sent": {"f_port": item[0], "frm_payload": item[1]}}
 
 
 def next_alarm_state(current, temperature, on_at, off_below):
@@ -311,6 +372,7 @@ class Backend:
         self.default_interval_s = default_interval_s
         self.demo = demo
         self.mqtt = None                  # None (demo/test) | "off" | "connecting" | "connected" | "error"
+        self.network = "TTN"              # vises på dashboardet: "TTN" eller "ChirpStack"
         last = store.last_event(device_id, ("heartbeat_lost", "heartbeat_ok"))
         self.heartbeat_lost = bool(last and last["kind"] == "heartbeat_lost")
         last = store.last_event(device_id, ("sensor_error", "sensor_ok"))
@@ -432,6 +494,7 @@ class Backend:
                 "device_id": self.device_id,
                 "demo": self.demo,
                 "mqtt": self.mqtt,
+                "network": self.network,
                 "now": iso(now),
                 "latest": last,
                 "sensor": {"ok": not self.sensor_error,
@@ -573,64 +636,107 @@ def main():
     import paho.mqtt.client as mqtt
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
-    app_id = os.environ.get("TTN_APP_ID", "")
-    device_id = os.environ.get("TTN_DEVICE_ID") or "gruppe-hjaltemarcus-uno"
-    api_key = os.environ.get("TTN_API_KEY", "")
-    host = os.environ.get("TTN_HOST", "eu1.cloud.thethings.network")
+    network = os.environ.get("NETWORK", "ttn").lower()
+    device_id = os.environ.get("DEVICE_ID") or os.environ.get("TTN_DEVICE_ID") or "gruppe-hjaltemarcus-uno"
     store = Store(os.environ.get("DB_PATH", "serverrum.db"))
-
-    base = f"v3/{app_id}@ttn/devices/{device_id}"
-    up_topic, down_topic = f"{base}/up", f"{base}/down/replace"
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"serverrum-{device_id}")
+    kw = dict(on_at=float(os.environ.get("ALARM_ON", "27")), off_below=float(os.environ.get("ALARM_OFF", "26")),
+              heartbeat_s=int(os.environ.get("HEARTBEAT_S", "300")),
+              default_interval_s=int(os.environ.get("NODE_INTERVAL_S", "60")))
 
-    backend = Backend(store, device_id,
-                      on_at=float(os.environ.get("ALARM_ON", "27")),
-                      off_below=float(os.environ.get("ALARM_OFF", "26")),
-                      heartbeat_s=int(os.environ.get("HEARTBEAT_S", "300")),
-                      default_interval_s=int(os.environ.get("NODE_INTERVAL_S", "60")),
-                      publish=lambda body: client.publish(down_topic, json.dumps(body), qos=1))
+    if network == "chirpstack":
+        # Egen netværksserver på Pi'en: ChirpStack publicerer på sin lokale broker (127.0.0.1:1884, ingen TLS)
+        app_id, dev_eui = os.environ.get("CS_APP_ID", ""), os.environ.get("CS_DEV_EUI", "").lower()
+        host, port = os.environ.get("CS_MQTT_HOST", "127.0.0.1"), int(os.environ.get("CS_MQTT_PORT", "1884"))
+        base = f"application/{app_id}/device/{dev_eui}/event"
+        downlinks = ChirpStackDownlinks(lambda t, b: client.publish(t, b, qos=1), app_id, dev_eui,
+                                        os.environ.get("CS_API", "http://127.0.0.1:8091/api"),
+                                        os.environ.get("CS_API_TOKEN", ""))
+        backend = Backend(store, device_id, publish=downlinks.send, **kw)
+        backend.network = "ChirpStack"
+        configured = bool(app_id and dev_eui and downlinks.api_token)
+        subscriptions = [(f"{base}/up", 0), (f"{base}/txack", 0), (f"{base}/log", 0), (f"{base}/join", 0)]
+
+        def handle(topic, msg):
+            event = topic.rsplit("/", 1)[1]
+            if event == "up":
+                m = parse_chirpstack_uplink(msg, device_id)
+                if m is None:
+                    log.error("Uplink uden object.temperature: tjek codec i device profilen")
+                    return
+                backend.on_uplink(m)
+            elif event == "txack":
+                ev = downlinks.txack(msg)
+                if ev:
+                    backend.on_downlink_event("sent", ev)
+            elif event == "join":
+                log.info("Noden har joinet ChirpStack (DevAddr %s)", msg.get("devAddr"))
+            elif event == "log" and msg.get("level") in ("WARNING", "ERROR"):
+                log.warning("ChirpStack: %s %s", msg.get("code"), msg.get("description"))
+
+        def connect():
+            client.connect(host, port, keepalive=60)
+
+        def on_connected():
+            # Efter en genstart kender ChirpStack ikke vores id'er: læg den ventende kø ind igen.
+            if store.pending(device_id):
+                backend._send_queue()
+    else:
+        app_id, api_key = os.environ.get("TTN_APP_ID", ""), os.environ.get("TTN_API_KEY", "")
+        host = os.environ.get("TTN_HOST", "eu1.cloud.thethings.network")
+        base = f"v3/{app_id}@ttn/devices/{device_id}"
+        backend = Backend(store, device_id, **kw,
+                          publish=lambda body: client.publish(f"{base}/down/replace", json.dumps(body), qos=1))
+        configured = bool(app_id and api_key)
+        subscriptions = [(f"{base}/up", 0), (f"{base}/down/#", 0)]
+
+        def handle(topic, msg):
+            if topic == f"{base}/up":
+                m = parse_uplink(msg)
+                if m is None:
+                    log.error("Uplink uden decoded_payload.temperature: tjek payload formatteren")
+                    return
+                backend.on_uplink(m)
+            elif topic.startswith(f"{base}/down/") and not topic.endswith(("/replace", "/push")):
+                backend.on_downlink_event(topic.rsplit("/", 1)[1], msg)
+
+        def connect():
+            client.username_pw_set(f"{app_id}@ttn", api_key)
+            client.tls_set()       # systemets CA-certifikater
+            client.connect(host, 8883, keepalive=60)
+
+        def on_connected():
+            pass
 
     def on_connect(client, userdata, flags, reason_code, properties):
         backend.mqtt = "error" if reason_code.is_failure else "connected"
         if reason_code.is_failure:
-            log.error("MQTT-forbindelse afvist: %s (tjek brugernavn og API-nøgle)", reason_code)
+            log.error("MQTT-forbindelse afvist: %s (tjek brugernavn og nøgle)", reason_code)
             return
-        log.info("Forbundet til %s:8883, abonnerer på %s", host, up_topic)
-        client.subscribe([(up_topic, 0), (f"{base}/down/#", 0)])
+        log.info("Forbundet til %s (%s), abonnerer på %s", backend.network, host, subscriptions[0][0])
+        client.subscribe(subscriptions)
+        on_connected()
 
-    def on_message(client, userdata, message):
-        try:
-            msg = json.loads(message.payload)
-        except ValueError:
-            log.error("Ikke-JSON på %s", message.topic)
-            return
-        if message.topic == up_topic:
-            m = parse_uplink(msg)
-            if m is None:
-                log.error("Uplink uden decoded_payload.temperature: tjek payload formatteren")
-                return
-            backend.on_uplink(m)
-        elif message.topic.startswith(f"{base}/down/") and not message.topic.endswith(("/replace", "/push")):
-            backend.on_downlink_event(message.topic.rsplit("/", 1)[1], msg)
-
-    backend.mqtt = "connecting" if app_id and api_key else "off"
-    start_web(backend, int(os.environ.get("WEB_PORT", "3003")))
-    start_heartbeat(backend)
-    if backend.mqtt == "off":
-        # Dashboardet kører alligevel, så man kan se det, før API-nøglen er på plads.
-        log.error("TTN_APP_ID eller TTN_API_KEY mangler: MQTT er slået fra. Udfyld /etc/serverrum/env "
-                  "og kør: systemctl restart serverrum-backend")
-        threading.Event().wait()
-    client.username_pw_set(f"{app_id}@ttn", api_key)
-    client.tls_set()               # systemets CA-certifikater
     def on_disconnect(client, userdata, flags, reason_code, properties):
         backend.mqtt = "connecting"
         log.warning("MQTT-forbindelsen er tabt (%s), forbinder igen", reason_code)
 
-    client.on_connect = on_connect
-    client.on_disconnect = on_disconnect
-    client.on_message = on_message
-    client.connect(host, 8883, keepalive=60)
+    def on_message(client, userdata, message):
+        try:
+            handle(message.topic, json.loads(message.payload))
+        except ValueError:
+            log.error("Ikke-JSON på %s", message.topic)
+
+    backend.mqtt = "connecting" if configured else "off"
+    start_web(backend, int(os.environ.get("WEB_PORT", "3003")))
+    start_heartbeat(backend)
+    if not configured:
+        # Dashboardet kører alligevel, så man kan se det, før nøglerne er på plads.
+        log.error("Opsætning til %s mangler i /etc/serverrum/env: MQTT er slået fra. "
+                  "Udfyld den og kør: systemctl restart serverrum-backend", backend.network)
+        threading.Event().wait()
+    client.on_connect, client.on_disconnect, client.on_message = on_connect, on_disconnect, on_message
+    connect()
     client.loop_forever()          # mister vi forbindelsen, genforbinder paho selv
 
 

@@ -36,7 +36,8 @@ function renderStatus(s) {
 
   const hb = s.heartbeat;
   const hbEl = $('heartbeat');
-  const MQTT_TEXT = { off: 'TTN ikke forbundet: API-nøgle mangler', connecting: 'Forbinder til TTN…', error: 'TTN afviste login: tjek API-nøglen' };
+  const net = s.network || 'TTN';
+  const MQTT_TEXT = { off: `${net} ikke forbundet: opsætning mangler`, connecting: `Forbinder til ${net}…`, error: `${net} afviste login: tjek nøglen` };
   if (MQTT_TEXT[s.mqtt]) hbEl.innerHTML = `${s.mqtt === 'connecting' ? ICON.idle : ICON.warn} ${MQTT_TEXT[s.mqtt]}`;
   else if (hb.ok == null) hbEl.innerHTML = `${ICON.idle} Ingen målinger endnu`;
   else if (hb.ok) hbEl.innerHTML = `${ICON.ok} Online · sidste uplink ${ago(hb.age_s)}`;
@@ -70,7 +71,7 @@ function renderStatus(s) {
   const dl = s.downlinks;
   $('downlinks').textContent = `${dl.used_24h} / ${dl.limit}`;
   $('downlinks-sub').textContent = [
-    dl.pending.length ? `${dl.pending.length} venter i kø hos TTN` : 'ingen i kø',
+    dl.pending.length ? `${dl.pending.length} venter i kø hos ${s.network || 'TTN'}` : 'ingen i kø',
     `intervalskift ${dl.interval_used_24h} / ${dl.interval_limit}`,
   ].join(' · ');
 
@@ -291,7 +292,7 @@ function renderGateways(g) {
 // ---------- Log ----------
 const PORT_TEXT = (d) => d.f_port === 1 ? `Alarm ${d.value ? 'TIL' : 'FRA'}` : d.f_port === 2 ? `Interval ${d.value} s` : `Port ${d.f_port}`;
 const STATUS_TEXT = { queued: 'venter', sent: 'sendt til noden', replaced: 'erstattet', failed: 'fejlede' };
-const EVENT_TEXT = { sensor_error: 'Sensorfejl', sensor_ok: 'Sensoren måler igen', heartbeat_lost: 'Heartbeat mistet', heartbeat_ok: 'Heartbeat igen', downlink_queued: 'TTN: i kø', downlink_sent: 'TTN: sendt', downlink_failed: 'TTN: fejlede' };
+const EVENT_TEXT = { sensor_error: 'Sensorfejl', sensor_ok: 'Sensoren måler igen', heartbeat_lost: 'Heartbeat mistet', heartbeat_ok: 'Heartbeat igen', downlink_queued: 'I kø', downlink_sent: 'Sendt til noden', downlink_failed: 'Fejlede' };
 
 function renderLog(l) {
   const items = [

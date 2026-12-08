@@ -232,8 +232,8 @@ Fra temperaturen ændrer sig, tager det altså mellem ca. 5 s og 2 × sendeinter
 
 **5. Hvorfor tænder LED'en ikke med det samme? (Class A)**
 
-En Class A-node lytter kun i RX1 og RX2 lige efter hver uplink, hos TTN 5 og 6 s efter.
-Alarmen venter i kø hos TTN, til noden sender igen.
+En Class A-node lytter kun i RX1 og RX2 lige efter hver uplink, hos TTN 5 og 6 s efter, hos vores ChirpStack 1 og 2 s.
+Alarmen venter i kø på netværksserveren, til noden sender igen.
 
 **6. Hvor mange gateways modtog beskederne? Hvorfor ender data ét sted?**
 
@@ -258,3 +258,22 @@ Netværksserveren fjerner dubletten og sender én uplink til vores application.
 - **NB-IoT:** mobilnet overalt og hurtigere downlinks, fx en tracker på en container.
 
 Et serverrum har allerede strøm og netværk og kræver hurtige alarmer, så her er LoRaWAN ikke oplagt.
+
+## Egen netværksserver: ChirpStack på Pi'en
+
+Vi har flyttet fra TTN til ChirpStack v4 på Pi'en.
+
+| Del | Før (TTN) | Nu (ChirpStack) |
+|---|---|---|
+| Gateway | `wss://eu1.cloud.thethings.network:8887` med LNS-nøgle | `ws://10.233.209.123:3011` (Gateway Bridge på Pi'en) |
+| Netværks- og application server | TTN's sky | ChirpStack på Pi'en, web-UI på port 8090 |
+| Codec | Payload formatter i TTN | Samme `formatter.js` i device profilen |
+| Backend | MQTT/TLS 8883 til TTN, `down/replace` | MQTT 1884 kun på Pi'en, `command/down` |
+| Node | AppKey fra TTN | Ny AppKey fra ChirpStack |
+
+Test 8. december:
+- Noden joinede ChirpStack 5 s efter opstart (DevAddr `00830498`), og første uplink var 22,94 °C.
+- Alarm TIL (grænsen sat midlertidigt til 22,5 °C): LED'en tændte 1,1 s efter uplinken, i RX1.
+- Alarm FRA (grænsen tilbage til 27/26 °C): LED'en slukkede 1,1 s efter næste uplink.
+
+ChirpStack bruger RX1 1 s efter uplinken, TTN 5 s. Derfor kommer downlinks hurtigere nu.
