@@ -136,14 +136,27 @@ Kun én af `lorafwd` og `basicstation` må køre ad gangen. Ellers sender gatewa
 
 ### 1. Find en af vores egne uplinks i `lorafwd`-loggen. Hvordan kan vi se, at den er vores? Find også en pakke fra en anden node. Kan vi læse dens data?
 
-Vores uplink i loggen: **[MÅLING: indsæt linjen fra `journalctl -u lorafwd`]**
+`lorafwd` kørte kun fra 07:40 til 07:42 den 8. december, før vi skiftede til Basic Station. I den tid hørte gatewayen kun én LoRa-pakke (`sudo journalctl -u lorafwd`):
 
-Vi kan se, at pakken er vores, fordi `DevAddr` er den samme som nodens `DevAddr` i TTN Console. `DevAddr` står under enheden og i Live data, og den skifter ved hver join.
-`FCnt` og tidspunktet passer også med den uplink, vi ser i Console.
+```
+07:41:55 lorafwd[6527]: Received uplink message:
+07:41:55 lorafwd[6527]: | lora uplink (62300423), payload 66 B, channel 868.3 MHz, crc error, bw 125 kHz, sf 7, cr 4/8
+07:41:55 lorafwd[6527]: |  - radio (00000106)
+07:41:55 lorafwd[6527]: |   - demodulator counter 3026227836, UTC time 2026-12-08T07:41:55.10252Z, rssi -114.8 dB, snr -14.25< -10.0861 <-8 dB
+07:41:55 lorafwd[6527]: Dropping message with invalid CRC
+```
 
-Pakke fra en anden node: **[MÅLING: indsæt linjen]**
+Pakken er **ikke** vores. Den er 66 bytes, og vores node sender 2 bytes data plus 13 bytes LoRaWAN-header, altså 15 bytes.
+Den var meget svag (RSSI −114,8 dBm, SNR ca. −10 dB) og havde CRC-fejl, så `lorafwd` smed den væk.
+Med en ødelagt pakke kan man ikke engang se `DevAddr`. Vi kan kun se radiodata: kanal, SF, båndbredde, RSSI og SNR.
+De andre linjer i loggen er `Heartbeat` (hvert 10. sekund) og `Uplink message (...) sent`. Det sidste er gatewayens egne statistikpakker (`gwmp.period.statistics: 30 sec`), ikke pakker fra noder.
 
-Vi kan se metadata: `DevAddr`, `FCnt`, kanal, SF, RSSI og SNR. Indholdet kan vi **ikke** læse. Det er krypteret med den anden nodes AppSKey, og den har vi ikke.
+**[MÅLING: Vores node sendte ikke, mens `lorafwd` kørte. For at finde en af vores egne uplinks skal noden være tændt, og `lorafwd` skal køre igen et par minutter.]**
+
+Sådan ville vi kunne se, at en uplink er vores: `DevAddr` er den samme som nodens `DevAddr` i TTN Console. `DevAddr` står under enheden og i Live data, og den skifter ved hver join.
+`FCnt`, tidspunktet og størrelsen (15 bytes) passer også med den uplink, vi ser i Console.
+
+For en pakke fra en anden node kan vi se metadata: `DevAddr`, `FCnt`, kanal, SF, RSSI og SNR. Indholdet kan vi **ikke** læse. Det er krypteret med den anden nodes AppSKey, og den har vi ikke.
 
 ### 2. Hvilke oplysninger bruger TTN til at kende vores gateway? Hvad har vi ikke givet TTN?
 
@@ -156,14 +169,22 @@ Derfor skal "Require authenticated connection" være slået fra. TTN tror på, a
 ### 3. Hvilken port og protokol bruger `lorafwd`? Er der kryptering mellem gateway og TTN?
 
 `lorafwd` sender til `eu1.cloud.thethings.network` på **UDP-port 1700** (uplink og downlink).
+Det står i loggen, når `lorafwd` starter:
+
+```
+gwmp.node                : eu1.cloud.thethings.network
+gwmp.service.uplink      : 1700
+gwmp.service.downlink    : 1700
+gwmp.period.heartbeat    : 10 sec
+gwmp.period.statistics   : 30 sec
+```
+
 Protokollen er Semtechs packet forwarder-protokol (GWMP). Pakkerne indeholder JSON med metadata og den rå LoRaWAN-pakke.
 
 Der er **ingen kryptering** og intet login mellem gateway og TTN. Alle på vejen kan læse og ændre pakkerne.
 LoRaWAN-indholdet er dog stadig krypteret med AppSKey (se spørgsmål 5).
 
 (Kan tjekkes med `sudo tcpdump -i any -A udp port 1700`, hvis `tcpdump` findes på gatewayen.)
-
-**[MÅLING, valgfrit: indsæt et uddrag af trafikken]**
 
 ### 4. Hvis en anden kender vores gateways EUI, hvad kan de så gøre?
 
@@ -222,7 +243,24 @@ Der ligger også `cups-boot.*`. Det er Kerlinks egen reserve-CUPS (`https://cups
 | `New message router_config` | TTN har sendt radioopsætningen: region (EU868), kanaler, data rates, RX2 og duty cycle. Basic Station sætter radioen op efter den (gennem `lorad`). |
 | `LoRaWAN "unconfirmed data uplink" message` | Gatewayen har modtaget en almindelig uplink fra en node, der ikke beder om svar (ACK), og sendt den videre til TTN. Vores node sender den slags (`sendBytes` uden confirm). |
 
-**[MÅLING, valgfrit: indsæt de rigtige linjer fra `/var/log/station.log`]**
+Vores egne linjer fra `/var/log/station.log` (8. december):
+
+```
+07:55:49.846 station [cups:INFO] New TC credentials: 0x217CD5FD (561829373)
+07:55:49.891 station [cups:INFO] New TC URI: wss://eu1.cloud.thethings.network:8887
+07:55:51.425 station [router:INFO] Connected to LNS wss://eu1.cloud.thethings.network:8887/traffic/eui-7276FF003909164A
+07:55:51.573 station [router:INFO] New message router_config
+07:56:42.448 station [router:INFO] Connected to LNS wss://eu1.cloud.thethings.network:8887/traffic/eui-7276FF003909164A
+07:56:43.359 station [router:INFO] New message router_config
+```
+
+- CUPS svarede, og under 2 sekunder senere var gatewayen forbundet til LNS. `0x217CD5FD` er en kontrolsum (CRC) af det nye login, ikke selve nøglen.
+- `/traffic/eui-7276FF003909164A` viser, at gatewayen forbinder med sin egen EUI.
+- Der er to runder `Connected to LNS` og `router_config`, med ét minuts mellemrum. Ved første opstart genstarter Basic Station `lorad` med TTN's radioopsætning og forbinder så igen. Det står også i opgaven.
+- Senere i loggen kommer `New message timesync` med advarslen `Unhandled message type "timesync"`. TTN sender tidssynkronisering, som denne version af Basic Station ikke bruger. Det er ikke en fejl.
+
+**[MÅLING: Der er ingen `unconfirmed data uplink`-linje endnu.]** Fra 07:55 til 08:15 modtog radioen 15 LoRa-pakker, men alle havde CRC-fejl (`CRC not OK lora frame received: discard`), og ingen af dem var gyldige.
+Vores node sendte altså ikke noget, som gatewayen kunne modtage, i den periode. Tænd noden tæt på gatewayen, og find linjen igen.
 
 ### 1. Hvorfor skal der to nøgler til? Hvad kan man med hver af dem?
 
