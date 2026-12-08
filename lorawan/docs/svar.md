@@ -12,10 +12,17 @@ Lektien "Opret en TTN-konto" og de to checklister har ingen spørgsmål.
 
 ### 1. Hvilken gateway modtog beskederne, og hvad var RSSI og SNR? Hvad sker der, når noden flyttes længere væk?
 
+Uplink nr. 2 (`f_cnt: 2`) den 8. december kl. 09:20:24 fra `gruppe-hjaltemarcus-uno` (`DevAddr 260B8FD2`). Data fra `rx_metadata` i TTN Console:
+
 | Placering | `gateway_id` | RSSI | SNR | SF |
 |---|---|---|---|---|
-| Ved siden af gatewayen | **[MÅLING]** | **[MÅLING]** dBm | **[MÅLING]** dB | **[MÅLING]** |
+| I klassen (afstand: **[MÅLING]** m) | `tec-kerlink-09164a` (vores) | −35,2 dBm | 9,95 dB | SF7 BW125, 867,7 MHz |
+| I klassen (afstand: **[MÅLING]** m) | `tec-kerlink-091633` (underviserens) | −39 dBm | 12,2 dB | SF7 BW125, 867,7 MHz |
 | Længere væk (ca. **[MÅLING]** m) | **[MÅLING]** | **[MÅLING]** dBm | **[MÅLING]** dB | **[MÅLING]** |
+
+De to første uplinks lå på samme niveau: RSSI −38 og −36,2 dBm, SNR 7,7 og 7,6 dB.
+Signalet er meget stærkt. Over −40 dBm er tæt på det maksimale, og der er langt ned til grænsen på ca. −120 dBm.
+Derfor sender noden på SF7, den hurtigste data rate.
 
 RSSI er signalstyrken. Den bliver mere negativ, når noden kommer længere væk eller står bag vægge.
 SNR er forholdet mellem signal og støj. Den falder også og kan blive negativ.
@@ -51,7 +58,27 @@ Begge gateways sender pakken til TTN. Netværksserveren genkender, at det er den
 Applikationen får kun én uplink. I `uplink_message.rx_metadata` står der én linje pr. gateway med dens RSSI og SNR.
 TTN bruger de linjer til at vælge den bedste gateway til en eventuel downlink.
 
-Vores `rx_metadata`, da flere gateways var tændt: **[MÅLING: antal gateways og deres `gateway_id`/RSSI]**
+Det så vi med vores egen node. Uplinken med `f_cnt: 2` blev hørt af **to gateways**, men kom kun **én gang** i vores application (`as.up.data.forward`):
+
+```json
+"rx_metadata": [
+  { "gateway_ids": { "gateway_id": "tec-kerlink-09164a", "eui": "7276FF003909164A" },
+    "rssi": -35.199997, "snr": 9.950519 },
+  { "gateway_ids": { "gateway_id": "tec-kerlink-091633", "eui": "7276FF0039091633" },
+    "rssi": -39, "snr": 12.2 }
+]
+```
+
+Ved join valgte TTN vores gateway til at sende join-accept. Det står i vores gateways `station.log`:
+
+```
+08:18:01 [router:INFO] LoRaWAN "Join-Request" message
+08:18:03 [router:INFO] New message dnmsg
+08:18:03 [station:INFO] Sending downlink 1 on RX RX1
+08:18:06 [station:INFO] Successful transmission 1
+```
+
+(Gatewayen logger i UTC, og Console viser dansk tid, så 08:18 UTC = 09:18.)
 
 ### 5. Er det inden for fair use (ca. 30 s airtime pr. døgn), når noden sender hvert minut med ca. 50 ms pr. besked?
 
@@ -61,6 +88,9 @@ Vores `rx_metadata`, da flere gateways var tændt: **[MÅLING: antal gateways og
 Det er **ikke** inden for fair use. Det er 2,4 gange for meget.
 Med 30 s / 0,05 s = 600 beskeder pr. døgn må noden højst sende én besked pr. 86 400 / 600 = **144 s (ca. hvert 2,5 minut)**.
 Det gælder kun på SF7. På højere SF bliver hver besked længere, og noden må sende sjældnere.
+
+TTN viser selv airtimen i hver uplink: `"consumed_airtime": "0.046336s"` (SF7, 2 bytes data). Med de rigtige 46 ms giver det 1440 × 0,046 s ≈ **67 s pr. døgn**, stadig over 30 s.
+Vores uplinks kom kl. 09:18:08, 09:19:16 og 09:20:24, altså hvert 68. sekund: 60 s `delay` plus tiden til måling og afsendelse.
 Vi sender hvert minut, fordi det gør det lettere at teste i undervisningen (`interval = 60000` i `src/main.cpp`).
 
 ---
@@ -259,8 +289,23 @@ Vores egne linjer fra `/var/log/station.log` (8. december):
 - Der er to runder `Connected to LNS` og `router_config`, med ét minuts mellemrum. Ved første opstart genstarter Basic Station `lorad` med TTN's radioopsætning og forbinder så igen. Det står også i opgaven.
 - Senere i loggen kommer `New message timesync` med advarslen `Unhandled message type "timesync"`. TTN sender tidssynkronisering, som denne version af Basic Station ikke bruger. Det er ikke en fejl.
 
-**[MÅLING: Der er ingen `unconfirmed data uplink`-linje endnu.]** Fra 07:55 til 08:15 modtog radioen 15 LoRa-pakker, men alle havde CRC-fejl (`CRC not OK lora frame received: discard`), og ingen af dem var gyldige.
-Vores node var slukket den dag, så de 15 pakker kom fra andre sendere langt væk. Linjen skal findes, næste gang noden kører tæt på gatewayen.
+Fra 07:55 til 08:15 var vores node slukket. Radioen modtog 15 LoRa-pakker fra andre sendere langt væk, men alle havde CRC-fejl (`CRC not OK lora frame received: discard`).
+Kl. 08:18 tændte vi noden, og så kom hele forløbet:
+
+```
+08:18:01.472 station [router:INFO] LoRaWAN "Join-Request" message
+08:18:03.301 station [router:INFO] New message dnmsg
+08:18:03.309 station [station:INFO] Sending downlink 1 on RX RX1
+08:18:06.441 station [station:INFO] Successful transmission 1
+08:18:08.352 station [router:INFO] LoRaWAN "unconfirmed data uplink" message
+```
+
+1. Noden sender en join-request.
+2. TTN svarer med en join-accept (`dnmsg` = downlink-besked fra LNS).
+3. Gatewayen sender join-accepten i nodens RX1-vindue.
+4. Noden er nu joined, og dens første temperatur-uplink kommer som `unconfirmed data uplink`.
+
+Tiderne passer med TTN Console: join kl. 09:18:01 og første uplink kl. 09:18:08 dansk tid.
 
 ### 1. Hvorfor skal der to nøgler til? Hvad kan man med hver af dem?
 
@@ -378,7 +423,7 @@ Ventetiden afhænger derfor af sendeintervallet. Class C, hvor noden altid lytte
 
 ### Trin 6, spørgsmål 6: Hvor mange gateways modtog vores beskeder? Hvorfor ender data alligevel kun ét sted?
 
-Antal gateways: **[MÅLING: antal elementer i `uplink_message.rx_metadata`, og hvilke `gateway_id`]**
+Antal gateways: **2**. `rx_metadata` havde to elementer: `tec-kerlink-09164a` (vores, RSSI −35,2 dBm) og `tec-kerlink-091633` (underviserens, RSSI −39 dBm). Se opgave 00, spørgsmål 4.
 
 Hver gateway sender pakken til TTN's netværksserver. Netværksserveren fjerner dubletterne (samme `DevAddr`, `FCnt` og MIC) og sender **én** uplink videre til application serveren og til vores backend.
 Pakken er kun registreret ét sted: i vores application i TTN. TTN ved derfor, hvor den skal hen.
