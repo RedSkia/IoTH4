@@ -109,15 +109,24 @@ I de tilfælde skal man tjekke host keyens fingeraftryk ad en anden vej, før ma
 
 ### 5. Hvilke tjenester i `systemctl list-units --type=service` har med LoRa at gøre, og hvad laver de?
 
-**[MÅLING: indsæt output fra `systemctl list-units --type=service | grep -iE 'lora|station|fwd'`]**
+Output på vores gateway (`klk-wifc-09164A`, KerOS 6.6.0) efter gateway-opgave 2:
 
-Vi forventer disse:
+```
+basicstation-credentials-kerlink01.service  loaded active exited  Kerlink credentials for basicstation
+basicstation.service                        loaded active running Basic Station Packet Forwarder
+lora-power.service                          loaded active exited  LoRa radio power-on
+lorad-generator.service                     loaded active exited  Generate LoRa daemon environment
+lorad.service                               loaded active running LoRa daemon
+```
 
 | Tjeneste | Hvad den laver |
 |---|---|
-| `lorad` | Styrer radioen (LoRa-chippen) i gatewayen. Den tager imod pakker fra luften og sender downlinks ud. De andre tjenester taler med radioen gennem `lorad`. |
-| `lorafwd` | Kerlinks packet forwarder til Semtech UDP. Den sender pakker fra `lorad` videre til netværksserveren på UDP-port 1700. Den bruges i gateway-opgave 1. |
-| `basicstation` | LoRa Basics Station. Den gør det samme som `lorafwd`, men over TLS og med login (API-nøgler). Den bruges i gateway-opgave 2. |
+| `lora-power` | Tænder for strømmen til radiomodulet ved opstart. Den kører én gang og stopper (`exited`). |
+| `lorad-generator` | Laver miljøfilen (indstillingerne) til `lorad` ud fra gatewayens hardware. Den kører også én gang. |
+| `lorad` | Styrer radioen (LoRa-chippen). Den tager imod pakker fra luften og sender downlinks ud. Forwarderne taler med radioen gennem `lorad`. |
+| `basicstation` | LoRa Basics Station. Den sender pakker fra `lorad` til TTN over TLS og logger ind med API-nøgler (gateway-opgave 2). |
+| `basicstation-credentials-kerlink01` | Lægger Kerlinks egne nøgler klar til Basic Station (`cups-boot.*` i `/etc/station/`). Det er en reserve, som Kerlinks egen CUPS-server (`https://cups.wanesy.com:443`) bruger. |
+| `lorafwd` | Vises ikke, fordi den er stoppet nu (`inactive`). Det er Kerlinks packet forwarder til Semtech UDP på port 1700, og den blev brugt i gateway-opgave 1. |
 
 Kun én af `lorafwd` og `basicstation` må køre ad gangen. Ellers sender gatewayen hver pakke to gange.
 
@@ -138,7 +147,7 @@ Vi kan se metadata: `DevAddr`, `FCnt`, kanal, SF, RSSI og SNR. Indholdet kan vi 
 
 ### 2. Hvilke oplysninger bruger TTN til at kende vores gateway? Hvad har vi ikke givet TTN?
 
-TTN kender gatewayen på dens **Gateway EUI** (fx `7276FF0039091642`). Med UDP står EUI'en i hver pakke, gatewayen sender.
+TTN kender gatewayen på dens **Gateway EUI** (vores er `7276FF003909164A`). Med UDP står EUI'en i hver pakke, gatewayen sender.
 TTN bruger også de indstillinger, der står på gatewayens side i Console: gateway ID, frekvensplan og placering.
 
 Vi har ikke givet TTN noget **hemmeligt**: intet password, ingen API-nøgle og intet certifikat.
@@ -200,6 +209,11 @@ CUPS sender så forbindelsen til LNS (LoRaWAN Network Server) tilbage, og Basic 
 | `tc.trust` | CA-certifikatet, som TLS-forbindelsen til LNS tjekkes med |
 
 ("tc" betyder "traffic channel": forbindelsen, som uplinks og downlinks går over.)
+
+Det kan ses på vores gateway. `cups.key` og `cups.uri` (`https://eu1.cloud.thethings.network:443`) blev lagt der kl. 07:54, da vi installerede nøglen og kørte `klk_bs_config`.
+`tc.key`, `tc.trust` og `tc.uri` (`wss://eu1.cloud.thethings.network:8887`) kom kl. 07:55, altså lige efter Basic Stations første kontakt med CUPS.
+Samtidig lavede Basic Station backup-kopier (`cups-bak.*`, `tc-bak.*`) af den opsætning, der virker.
+Der ligger også `cups-boot.*`. Det er Kerlinks egen reserve-CUPS (`https://cups.wanesy.com:443`) med gatewayens fabriksnøgle.
 
 | Log-linje | Betydning |
 |---|---|
@@ -263,6 +277,19 @@ Hvis en nøgle bliver lækket: slet den under API keys i TTN, og lav en ny.
 Kun root kan altså læse nøglen. `admin` kan kun med `sudo`, og andre brugere og programmer på gatewayen kan slet ikke.
 Det er vigtigt, fordi CUPS-nøglen kan hente gatewayens hemmeligheder og ændre dens indstillinger.
 Basic Station kører som root og kan derfor stadig læse filen.
+
+**Det fandt vi på vores gateway:** `cups.key` er `600` som den skal være. Men Basic Station har selv lavet kopier af nøglerne, og de kan læses af alle brugere på gatewayen (`644`, `rw-r--r--`):
+
+```
+-rw------- 1 root root  122 Dec  8 07:54 cups.key
+-rw-r--r-- 1 root root  122 Dec  8 07:55 cups-bak.key   <- kopi af CUPS-nøglen
+-rw-r--r-- 1 root root  115 Dec  8 07:55 tc.key         <- LNS-nøglen
+-rw-r--r-- 1 root root  115 Dec  8 07:55 tc-bak.key
+```
+
+Vi testede som `admin` uden `sudo`. `cups.key` kunne ikke læses, men `cups-bak.key`, `tc.key` og `tc-bak.key` kunne.
+De rigtige rettigheder på `cups.key` beskytter altså ikke nøglen, når der ligger en åben kopi ved siden af.
+Det kan løses med `sudo chmod 600 /etc/station/*.key`. Basic Station kan dog lave filerne igen, når den henter nye nøgler fra CUPS, så rettighederne skal tjekkes igen bagefter.
 
 ---
 
