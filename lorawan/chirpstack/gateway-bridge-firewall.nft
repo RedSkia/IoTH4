@@ -1,0 +1,13 @@
+#!/usr/sbin/nft -f
+# Kun vores Kerlink-gateway må forbinde til Gateway Bridge (Basic Station uden TLS på :3011).
+# Rører ikke andre porte. Ligger i /etc/chirpstack-gateway-bridge/firewall.nft.
+table inet chirpstack_gw
+delete table inet chirpstack_gw
+table inet chirpstack_gw {
+    chain input {
+        type filter hook input priority 0; policy accept;
+        tcp dport 3011 ip saddr { 127.0.0.1, 10.233.209.121 } accept
+        tcp dport 3011 ip6 saddr ::1 accept
+        tcp dport 3011 drop
+    }
+}

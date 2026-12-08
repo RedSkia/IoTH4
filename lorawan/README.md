@@ -25,6 +25,7 @@ LED <──downlink (alarm)── gateway <── ChirpStack <──────
 
 **1. ChirpStack (Pi'en)**
 Kører som systemd-tjenester: `chirpstack`, `chirpstack-gateway-bridge`, `chirpstack-rest-api` og `mosquitto-chirpstack`.
+Port 3011 er kun åben for gatewayens IP (`chirpstack-gw-firewall.service`), fordi Basic Station her kører uden TLS.
 Gateway, device profile (codec), application og device oprettes med `python3 cs_setup.py formatter.js` (se [chirpstack/](chirpstack/); nøglerne ligger i `/root/chirpstack`).
 
 **2. Gateway**
