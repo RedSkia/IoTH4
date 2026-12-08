@@ -46,7 +46,21 @@ void loop() {
 void onDownlink(const uint8_t *data, size_t size, port_t port) {
   // Kaldes når noden modtager en downlink (lige efter en uplink).
   // data = de modtagne bytes, size = antal bytes, port = FPort
-  //
-  // TODO (trin 5): Port 1 med 1 byte: 0x01 = tænd alarm-LED (LED_BUILTIN), 0x00 = sluk
-  // TODO (ekstra): Port 2 med 2 bytes [hi, lo] = nyt måleinterval i sekunder
+  if (port == 1 && size == 1) {         // alarm: 0x01 = tænd LED, 0x00 = sluk
+    if (data[0] == 0x01) {
+      digitalWrite(LED_BUILTIN, HIGH);
+      debugSerial.println("Alarm-LED: TAENDT");
+    } else if (data[0] == 0x00) {
+      digitalWrite(LED_BUILTIN, LOW);
+      debugSerial.println("Alarm-LED: SLUKKET");
+    }
+  } else if (port == 2 && size == 2) {  // nyt interval i sekunder [hi, lo]
+    uint16_t s = (data[0] << 8) | data[1];
+    if (s >= 10) {                      // under 10 s ignoreres (beskytter mod for tæt sending)
+      interval = s * 1000UL;
+      debugSerial.print("Nyt interval: ");
+      debugSerial.print(s);
+      debugSerial.println(" s");
+    }
+  }
 }
