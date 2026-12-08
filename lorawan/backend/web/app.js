@@ -62,9 +62,10 @@ function renderStatus(s) {
   const iv = s.interval;
   const pendingIv = s.downlinks.pending.find((d) => d.f_port === 2);
   $('interval').textContent = `${iv.configured_s} s`;
+  $('seconds').min = iv.min_s;
   $('interval-sub').textContent = [
     iv.measured_s ? `målt ${iv.measured_s} s` : null,
-    `${num(iv.airtime_per_day_s, 0)} af ${iv.fair_use_s} s airtime/døgn${iv.airtime_per_day_s > iv.fair_use_s ? ' (over fair use)' : ''}`,
+    `${num(iv.airtime_per_day_s, 0)} af ${iv.budget_s} s airtime/døgn${iv.airtime_per_day_s > iv.budget_s ? ` (over ${iv.budget_name})` : ''}`,
     pendingIv ? `${pendingIv.value} s venter` : null,
   ].filter(Boolean).join(' · ');
 
@@ -89,9 +90,9 @@ function updateCalc() {
   }
   const perDay = 86400 / s;
   const air = perDay * iv.airtime_s;
-  const over = air > iv.fair_use_s;
-  $('calc').innerHTML = `${num(perDay, 0)} beskeder/døgn × ${num(iv.airtime_s * 1000, 0)} ms = <strong>${num(air, 0)} s airtime</strong> af ${iv.fair_use_s} s. `
-    + (over ? `${ICON.warn} Over fair use. Mindst ${Math.ceil(86400 * iv.airtime_s / iv.fair_use_s)} s overholder grænsen.` : `${ICON.ok} Inden for fair use.`);
+  const over = air > iv.budget_s;
+  $('calc').innerHTML = `${num(perDay, 0)} beskeder/døgn × ${num(iv.airtime_s * 1000, 0)} ms = <strong>${num(air, 0)} s airtime</strong> af ${iv.budget_s} s (${iv.budget_name}). `
+    + (over ? `${ICON.warn} For meget. Mindst ${Math.ceil(86400 * iv.airtime_s / iv.budget_s)} s overholder grænsen.` : `${ICON.ok} Inden for grænsen.`);
 }
 
 $('seconds').addEventListener('input', updateCalc);

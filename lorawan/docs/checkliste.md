@@ -4,7 +4,7 @@
 |---|---|---|
 | DS1820 med pull-up, fornuftige målinger | ✅ | |
 | Join med OTAA, temperatur som int16 | ✅ | |
-| Sendeinterval overholder fair use | ❌ | `interval` i main.cpp skal være mindst 144 s, fx 300 s |
+| Sendeinterval overholder grænsen | ✅ | 10 s med ChirpStack (0,5 % airtime, loven siger 1 %). Hos TTN skulle det være mindst 144 s |
 | Formatter dekoder negative temperaturer | ✅ | |
 | MQTT med TLS | ✅ | |
 | Egen netværksserver (ChirpStack) | ✅ | |
@@ -36,7 +36,9 @@ Det er sikrere end ABP, hvor nøglerne står fast i koden.
 int16 er et heltal på 2 bytes. Vi sender temperatur × 100: 23,50 °C → 2350 → `09 2E` (big-endian, den største byte først). Som tekst ville det fylde ca. 20 bytes. Færre bytes giver kortere airtime (tiden beskeden er i luften), så noden må sende oftere.
 
 **Hvor ofte må noden sende?**
-TTN's fair use tillader 30 s airtime pr. døgn. En besked tager ca. 0,05 s på SF7, så 30 / 0,05 = 600 beskeder pr. døgn, altså **én pr. 144 s**. 60 s giver 72 s airtime, så det er for meget.
+En besked tager ca. 0,05 s på SF7.
+- **TTN:** fair use tillader 30 s airtime pr. døgn: 30 / 0,05 = 600 beskeder, altså **én pr. 144 s**.
+- **Vores ChirpStack:** ingen fair use, kun loven i EU: højst 1 % af tiden (864 s pr. døgn). Vi sender hvert **10. sekund** = 432 s, altså 0,5 %.
 
 SF (spreading factor, SF7–SF12) styrer rækkevidden: højere SF når længere, men hver besked tager længere tid.
 

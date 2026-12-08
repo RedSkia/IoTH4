@@ -332,6 +332,15 @@ class ChirpStackTest(unittest.TestCase):
         cs.send(downlink_message([(1, alarm_payload(False))]))
         self.assertIsNone(cs.txack({"queueItemId": published[0][1]["id"]}))
 
+    def test_limits_follow_network(self):
+        b = Backend(Store(":memory:"), DEV, network="ChirpStack")
+        self.assertEqual(b.request_interval(10)[0], 202)          # TTN ville afvise under 60 s
+        self.assertEqual(b.request_interval(9)[0], 400)
+        st = b.status()
+        self.assertEqual((st["interval"]["min_s"], st["interval"]["budget_s"]), (10, 864))
+        self.assertEqual(st["downlinks"]["limit"], 50)
+        self.assertEqual(Backend(Store(":memory:"), DEV).request_interval(10)[0], 400)
+
     def test_backend_marks_sent_on_txack(self):
         store = Store(":memory:")
         published = []

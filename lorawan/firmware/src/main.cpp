@@ -10,7 +10,7 @@ TheThingsNetwork ttn(loraSerial, debugSerial, TTN_FP_EU868);
 
 OneWire oneWire(2);             // DS1820 data på D2 + 4,7k pull-up til 5V
 DallasTemperature sensors(&oneWire);
-unsigned long interval = 60000; // 60 s i undervisningen
+unsigned long interval = 10000; // 10 s: egen ChirpStack, ingen fair use. 46 ms airtime = 0,5 % (loven: 1 %)
 
 void onDownlink(const uint8_t *data, size_t size, port_t port);
 

@@ -28,12 +28,17 @@ log = logging.getLogger("serverrum")
 
 ALARM_PORT = 1
 INTERVAL_PORT = 2
-DOWNLINK_LIMIT_24H = 10          # TTN fair use: ca. 10 downlinks pr. node pr. døgn
-INTERVAL_LIMIT_24H = 3           # dashboardet må højst bruge 3, så der altid er 7 tilbage til alarmer
-INTERVAL_MIN_S = 60              # firmwaren tillader 10 s, men under 60 s er alt for meget airtime
 INTERVAL_MAX_S = 3600
 AIRTIME_S = 0.05                 # 2 bytes på SF7, målt af TTN til 46 ms
-FAIR_USE_AIRTIME_S = 30          # pr. node pr. døgn
+# Grænser pr. netværksserver.
+# TTN: fair use = 30 s airtime og ca. 10 downlinks pr. node pr. døgn.
+# ChirpStack (vores egen): kun loven, 1 % duty cycle = 864 s pr. døgn. 10 s er firmwarens nedre grænse.
+LIMITS = {
+    "TTN": {"downlinks_24h": 10, "interval_changes_24h": 3, "interval_min_s": 60,
+            "airtime_budget_s": 30, "budget_name": "TTN fair use"},
+    "ChirpStack": {"downlinks_24h": 50, "interval_changes_24h": 20, "interval_min_s": 10,
+                   "airtime_budget_s": 864, "budget_name": "1 % duty cycle"},
+}
 # DallasTemperature: -127 = sensoren svarer ikke, 85 = målingen blev ikke færdig (værdi efter opstart)
 SENSOR_ERRORS = {-127.0: "sensoren svarer ikke (-127 °C): tjek DQ på D2, 4,7 kΩ pull-up til 5V, VDD og GND",
                  85.0: "sensoren nåede ikke at måle (85 °C)"}
@@ -364,7 +369,7 @@ class Backend:
     """Al logik uden MQTT og HTTP, så den kan testes. `publish` får body til down/replace."""
 
     def __init__(self, store, device_id, on_at=27.0, off_below=26.0, publish=lambda body: None,
-                 heartbeat_s=300, default_interval_s=60, demo=False):
+                 heartbeat_s=300, default_interval_s=60, demo=False, network="TTN"):
         self.store, self.device_id = store, device_id
         self.on_at, self.off_below = on_at, off_below
         self.publish = publish
@@ -372,7 +377,8 @@ class Backend:
         self.default_interval_s = default_interval_s
         self.demo = demo
         self.mqtt = None                  # None (demo/test) | "off" | "connecting" | "connected" | "error"
-        self.network = "TTN"              # vises på dashboardet: "TTN" eller "ChirpStack"
+        self.network = network            # "TTN" eller "ChirpStack": styrer grænserne og vises på dashboardet
+        self.limits = LIMITS[network]
         last = store.last_event(device_id, ("heartbeat_lost", "heartbeat_ok"))
         self.heartbeat_lost = bool(last and last["kind"] == "heartbeat_lost")
         last = store.last_event(device_id, ("sensor_error", "sensor_ok"))
@@ -392,7 +398,7 @@ class Backend:
         self.publish(downlink_message(self.store.pending(self.device_id)))
 
     def _quota_left(self, now):
-        return DOWNLINK_LIMIT_24H - self.store.downlinks_last_24h(self.device_id, now)
+        return self.limits["downlinks_24h"] - self.store.downlinks_last_24h(self.device_id, now)
 
     def on_uplink(self, m, now=None):
         """Gemmer målingen og lægger en alarm-downlink i kø, hvis tilstanden skifter.
@@ -424,7 +430,7 @@ class Backend:
             if self._quota_left(now) <= 0:
                 # Intet gemmes, så skiftet prøves igen ved næste uplink.
                 log.warning("Alarm skal være %s, men grænsen på %d downlinks pr. døgn er nået",
-                            "TIL" if new else "FRA", DOWNLINK_LIMIT_24H)
+                            "TIL" if new else "FRA", self.limits["downlinks_24h"])
                 return None
             self.store.queue_downlink(self.device_id, ALARM_PORT, alarm_payload(new), int(new),
                                       f"{m['temperature']:.2f} °C", now)
@@ -435,14 +441,15 @@ class Backend:
     def request_interval(self, seconds, now=None):
         """Fra dashboardet. Returnerer (http-status, besked)."""
         now = now or utcnow()
-        if not isinstance(seconds, int) or isinstance(seconds, bool) or not INTERVAL_MIN_S <= seconds <= INTERVAL_MAX_S:
-            return 400, f"Intervallet skal være et helt antal sekunder fra {INTERVAL_MIN_S} til {INTERVAL_MAX_S}"
+        lim, min_s = self.limits, self.limits["interval_min_s"]
+        if not isinstance(seconds, int) or isinstance(seconds, bool) or not min_s <= seconds <= INTERVAL_MAX_S:
+            return 400, f"Intervallet skal være et helt antal sekunder fra {min_s} til {INTERVAL_MAX_S}"
         with self.store.lock:
-            if self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT) >= INTERVAL_LIMIT_24H:
-                return 429, (f"Højst {INTERVAL_LIMIT_24H} intervalskift pr. døgn, "
+            if self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT) >= lim["interval_changes_24h"]:
+                return 429, (f"Højst {lim['interval_changes_24h']} intervalskift pr. døgn, "
                              "så der altid er downlinks tilbage til alarmer")
             if self._quota_left(now) <= 0:
-                return 429, f"Grænsen på {DOWNLINK_LIMIT_24H} downlinks pr. døgn er nået"
+                return 429, f"Grænsen på {lim['downlinks_24h']} downlinks pr. døgn er nået"
             self.store.queue_downlink(self.device_id, INTERVAL_PORT, interval_payload(seconds), seconds,
                                       "fra dashboardet", now)
             self._send_queue()
@@ -504,13 +511,14 @@ class Backend:
                 "heartbeat": {"ok": None if uplink is None else not self.heartbeat_lost and age <= self.heartbeat_timeout_s,
                               "age_s": age, "timeout_s": self.heartbeat_timeout_s},
                 "interval": {"configured_s": interval, "measured_s": self.store.measured_interval(self.device_id),
-                             "min_s": INTERVAL_MIN_S, "max_s": INTERVAL_MAX_S,
+                             "min_s": self.limits["interval_min_s"], "max_s": INTERVAL_MAX_S,
                              "airtime_per_day_s": round(airtime_per_day(interval), 1),
-                             "fair_use_s": FAIR_USE_AIRTIME_S, "airtime_s": AIRTIME_S},
+                             "budget_s": self.limits["airtime_budget_s"], "budget_name": self.limits["budget_name"],
+                             "airtime_s": AIRTIME_S},
                 "downlinks": {"used_24h": self.store.downlinks_last_24h(self.device_id, now),
-                              "limit": DOWNLINK_LIMIT_24H,
+                              "limit": self.limits["downlinks_24h"],
                               "interval_used_24h": self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT),
-                              "interval_limit": INTERVAL_LIMIT_24H,
+                              "interval_limit": self.limits["interval_changes_24h"],
                               "pending": [dict(r) for r in pending]},
             }
 
@@ -652,8 +660,7 @@ def main():
         downlinks = ChirpStackDownlinks(lambda t, b: client.publish(t, b, qos=1), app_id, dev_eui,
                                         os.environ.get("CS_API", "http://127.0.0.1:8091/api"),
                                         os.environ.get("CS_API_TOKEN", ""))
-        backend = Backend(store, device_id, publish=downlinks.send, **kw)
-        backend.network = "ChirpStack"
+        backend = Backend(store, device_id, publish=downlinks.send, network="ChirpStack", **kw)
         configured = bool(app_id and dev_eui and downlinks.api_token)
         subscriptions = [(f"{base}/up", 0), (f"{base}/txack", 0), (f"{base}/log", 0), (f"{base}/join", 0)]
 

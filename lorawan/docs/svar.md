@@ -210,6 +210,7 @@ Højt SF koster strøm, fair use-tid og flere kollisioner.
 
 30 s / 0,05 s = 600 beskeder pr. døgn, dvs. **højst én pr. 144 s**. Vi sender hvert minut for at kunne teste.
 I drift ville vi vælge fx hvert 5. minut og kun sende downlink, når alarmen skifter (maks. 10 pr. døgn).
+Med vores egen ChirpStack gælder TTN's fair use ikke, kun EU's 1 % duty cycle (864 s pr. døgn). Vi sender nu hvert 10. sekund: 8640 × 0,05 s = 432 s, altså 0,5 %.
 
 **4. Hvor lang tid før LED'en tænder, når sensoren varmes op?**
 
