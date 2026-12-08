@@ -91,7 +91,18 @@ Fra vores gateway (`systemctl list-units --type=service`):
 
 **1. Find vores uplink og en fremmed pakke i `lorafwd`-loggen. Kan vi læse den fremmede?**
 
-**[MÅLING]** Vores node var slukket, mens `lorafwd` kørte (07:40–07:42). Vi så kun én fremmed pakke:
+Vores uplink (`lorafwd` kørte igen fra 08:27 til 08:29 for at fange den):
+
+```
+lora uplink (31B0001F), payload 15 B, channel 867.3 MHz, crc ok, bw 125 kHz, sf 7, cr 4/5
+Unconfirmed Data Up, DevAddr 260B8FD2, FCnt 8, FPort 1
+rssi -38.2 dB, snr ... 11.6286 ... dB
+```
+
+Den er vores, fordi `DevAddr 260B8FD2` er den samme som i TTN Console. Pakken er også 15 bytes, og vi så `FCnt` 8, 9 og 10 med ca. 68 sekunders mellemrum, det samme som vores interval.
+Loggen viser kun header-felterne. Temperaturen står ikke i klartekst.
+
+Fremmed pakke (07:41):
 
 ```
 lora uplink (62300423), payload 66 B, channel 868.3 MHz, crc error, bw 125 kHz, sf 7
@@ -99,9 +110,7 @@ rssi -114.8 dB, snr ... -10.0861 ... dB
 Dropping message with invalid CRC
 ```
 
-Den var ikke vores: den var 66 bytes, og vores pakker er 15. Den havde også CRC-fejl.
-Vores egne uplinks kendes på `DevAddr`, som står i TTN Console.
-Fra andre noder kan vi se metadata, men ikke data, for de er krypteret med deres AppSKey.
+Den havde CRC-fejl, så vi kan ikke engang se `DevAddr`. Fra gyldige pakker fra andre noder kan vi se metadata, men ikke data, for de er krypteret med deres AppSKey.
 
 **2. Hvad kender TTN gatewayen på? Hvad har vi ikke givet TTN?**
 
@@ -129,6 +138,7 @@ Men TTN's application server har AppSKey, fordi vi har givet TTN vores AppKey. D
 **Trin 2: Hvad sker der med gatewayen i TTN?**
 
 Den bliver Disconnected. `lorafwd` er stoppet, og TTN kræver nu login, så UDP bliver afvist.
+Det så vi, da `lorafwd` kørte igen med login slået til: TTN svarede ikke på nogen pakker (`Uplink message (39BC) timed out`), og efter fem forsøg kom `Restarting GWMP sockets`.
 
 **Trin 5: Hvor kommer `tc.uri`, `tc.key` og `tc.trust` fra? Hvad betyder log-linjerne?**
 
