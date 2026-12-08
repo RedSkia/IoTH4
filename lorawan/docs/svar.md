@@ -151,7 +151,7 @@ Den var meget svag (RSSI −114,8 dBm, SNR ca. −10 dB) og havde CRC-fejl, så 
 Med en ødelagt pakke kan man ikke engang se `DevAddr`. Vi kan kun se radiodata: kanal, SF, båndbredde, RSSI og SNR.
 De andre linjer i loggen er `Heartbeat` (hvert 10. sekund) og `Uplink message (...) sent`. Det sidste er gatewayens egne statistikpakker (`gwmp.period.statistics: 30 sec`), ikke pakker fra noder.
 
-**[MÅLING: Vores node sendte ikke, mens `lorafwd` kørte. For at finde en af vores egne uplinks skal noden være tændt, og `lorafwd` skal køre igen et par minutter.]**
+**[MÅLING: Vores node var slukket den dag, så der er ingen af vores egne uplinks i loggen. For at finde en skal noden være tændt, og `lorafwd` skal køre igen et par minutter.]**
 
 Sådan ville vi kunne se, at en uplink er vores: `DevAddr` er den samme som nodens `DevAddr` i TTN Console. `DevAddr` står under enheden og i Live data, og den skifter ved hver join.
 `FCnt`, tidspunktet og størrelsen (15 bytes) passer også med den uplink, vi ser i Console.
@@ -260,7 +260,7 @@ Vores egne linjer fra `/var/log/station.log` (8. december):
 - Senere i loggen kommer `New message timesync` med advarslen `Unhandled message type "timesync"`. TTN sender tidssynkronisering, som denne version af Basic Station ikke bruger. Det er ikke en fejl.
 
 **[MÅLING: Der er ingen `unconfirmed data uplink`-linje endnu.]** Fra 07:55 til 08:15 modtog radioen 15 LoRa-pakker, men alle havde CRC-fejl (`CRC not OK lora frame received: discard`), og ingen af dem var gyldige.
-Vores node sendte altså ikke noget, som gatewayen kunne modtage, i den periode. Tænd noden tæt på gatewayen, og find linjen igen.
+Vores node var slukket den dag, så de 15 pakker kom fra andre sendere langt væk. Linjen skal findes, næste gang noden kører tæt på gatewayen.
 
 ### 1. Hvorfor skal der to nøgler til? Hvad kan man med hver af dem?
 
