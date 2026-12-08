@@ -15,7 +15,6 @@
 | Ingen nøgler i kode eller Git | ✅ | |
 | Hvem kan læse data hvor | ✅ | |
 | README | ✅ | |
-| Demo med refleksionssvar | ❌ | |
 
 ---
 
