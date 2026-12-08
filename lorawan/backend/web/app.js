@@ -70,10 +70,11 @@ function renderStatus(s) {
   ].filter(Boolean).join(' · ');
 
   const dl = s.downlinks;
-  $('downlinks').textContent = `${dl.used_24h} / ${dl.limit}`;
+  $('downlinks').textContent = dl.limit == null ? `${dl.used_24h}` : `${dl.used_24h} / ${dl.limit}`;
   $('downlinks-sub').textContent = [
     dl.pending.length ? `${dl.pending.length} venter i kø hos ${s.network || 'TTN'}` : 'ingen i kø',
-    `intervalskift ${dl.interval_used_24h} / ${dl.interval_limit}`,
+    dl.limit == null ? 'ingen grænse' : null,
+    `intervalskift ${dl.interval_used_24h}${dl.interval_limit == null ? '' : ` / ${dl.interval_limit}`}`,
   ].join(' · ');
 
   updateCalc();
@@ -88,11 +89,11 @@ function updateCalc() {
     $('calc').textContent = `Vælg ${iv.min_s}–${iv.max_s} s.`;
     return;
   }
-  const perDay = 86400 / s;
+  const perDay = 86400 / (s + iv.cycle_extra_s);
   const air = perDay * iv.airtime_s;
   const over = air > iv.budget_s;
   $('calc').innerHTML = `${num(perDay, 0)} beskeder/døgn × ${num(iv.airtime_s * 1000, 0)} ms = <strong>${num(air, 0)} s airtime</strong> af ${iv.budget_s} s (${iv.budget_name}). `
-    + (over ? `${ICON.warn} For meget. Mindst ${Math.ceil(86400 * iv.airtime_s / iv.budget_s)} s overholder grænsen.` : `${ICON.ok} Inden for grænsen.`);
+    + (over ? `${ICON.warn} For meget. Mindst ${Math.ceil(86400 * iv.airtime_s / iv.budget_s - iv.cycle_extra_s)} s overholder grænsen.` : `${ICON.ok} Inden for grænsen.`);
 }
 
 $('seconds').addEventListener('input', updateCalc);

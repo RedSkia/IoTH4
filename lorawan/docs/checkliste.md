@@ -4,7 +4,7 @@
 |---|---|---|
 | DS1820 med pull-up, fornuftige målinger | ✅ | |
 | Join med OTAA, temperatur som int16 | ✅ | |
-| Sendeinterval overholder grænsen | ✅ | 10 s med ChirpStack (0,5 % airtime, loven siger 1 %). Hos TTN skulle det være mindst 144 s |
+| Sendeinterval overholder grænsen | ✅ | Så tit loven tillader: ca. hver 4,4 s med ChirpStack. Hos TTN skulle det være mindst 144 s |
 | Formatter dekoder negative temperaturer | ✅ | |
 | MQTT med TLS | ✅ | |
 | Egen netværksserver (ChirpStack) | ✅ | |
@@ -38,7 +38,11 @@ int16 er et heltal på 2 bytes. Vi sender temperatur × 100: 23,50 °C → 2350 
 **Hvor ofte må noden sende?**
 En besked tager ca. 0,05 s på SF7.
 - **TTN:** fair use tillader 30 s airtime pr. døgn: 30 / 0,05 = 600 beskeder, altså **én pr. 144 s**.
-- **Vores ChirpStack:** ingen fair use, kun loven i EU: højst 1 % af tiden (864 s pr. døgn). Vi sender hvert **10. sekund** = 432 s, altså 0,5 %.
+- **Vores ChirpStack:** ingen fair use, kun loven i EU: højst 1 % af tiden i hvert frekvensbånd. Noden bruger to bånd, altså højst 1728 s pr. døgn.
+
+Noden sender så tit, loven tillader. Radiochippen (RN2483) holder selv regnskab med hver kanal og svarer `no_free_ch`, hvis vi ville komme over 1 %. Så måler firmwaren igen efter 1 s og prøver på ny. Målt: **en besked pr. ca. 4,4 s**, ca. 920 s airtime pr. døgn.
+
+Downlinks har ingen grænse: noden kan kun få én pr. uplink, og gatewayen svarer på samme kanal med samme airtime, så den holder sig også under 1 %.
 
 SF (spreading factor, SF7–SF12) styrer rækkevidden: højere SF når længere, men hver besked tager længere tid.
 
@@ -52,7 +56,7 @@ MQTT er den protokol, backenden bruger til at abonnere på vores uplinks. TLS kr
 En uplink er en besked fra noden op, og en downlink er en besked ned til noden. Backenden gemmer alarmtilstanden og sender kun en downlink, når den ændrer sig. Vi bruger hysterese, altså to grænser: TIL ved 27 °C og FRA under 26 °C. Så blafrer alarmen ikke, når temperaturen ligger omkring 27 °C.
 
 **Hvorfor sparer I på downlinks?**
-TTN tillader ca. 10 pr. døgn. En gateway kan ikke lytte, mens den sender, så hver downlink gør den døv for alle noder et øjeblik.
+TTN tillader ca. 10 pr. døgn. En gateway kan ikke lytte, mens den sender, så hver downlink gør den døv for alle noder et øjeblik. Med vores ChirpStack er der ingen grænse (se ovenfor), men vi sender stadig kun, når alarmen skifter.
 
 **Hvorfor tænder LED'en ikke med det samme?**
 Noden er Class A: den lytter kun i to korte vinduer (RX1 og RX2) lige efter sine egne uplinks. Hos TTN er det 5 og 6 s efter, hos vores ChirpStack 1 og 2 s. Det sparer strøm.

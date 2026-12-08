@@ -30,14 +30,18 @@ ALARM_PORT = 1
 INTERVAL_PORT = 2
 INTERVAL_MAX_S = 3600
 AIRTIME_S = 0.05                 # 2 bytes på SF7, målt af TTN til 46 ms
-# Grænser pr. netværksserver.
+CYCLE_EXTRA_S = 1                # måling + modtagevinduer: med 10 s interval kommer uplinks hver ca. 11,2 s
+# Grænser pr. netværksserver. None = ingen grænse.
 # TTN: fair use = 30 s airtime og ca. 10 downlinks pr. node pr. døgn.
-# ChirpStack (vores egen): kun loven, 1 % duty cycle = 864 s pr. døgn. 10 s er firmwarens nedre grænse.
+# ChirpStack (vores egen): kun loven. Noden bruger to bånd (868,1-868,5 og 867,1-867,9 MHz) med 1 % duty
+# cycle hver = 2 x 864 s pr. døgn. 2 s interval (en besked pr. ca. 3 s) = 1440 s, 1 s ville give 2160 s.
+# Downlinks: Class A giver højst én pr. uplink, og gatewayen sender den på samme kanal med samme airtime,
+# så den holder sig også under 1 %. Derfor ingen grænse.
 LIMITS = {
     "TTN": {"downlinks_24h": 10, "interval_changes_24h": 3, "interval_min_s": 60,
             "airtime_budget_s": 30, "budget_name": "TTN fair use"},
-    "ChirpStack": {"downlinks_24h": 50, "interval_changes_24h": 20, "interval_min_s": 10,
-                   "airtime_budget_s": 864, "budget_name": "1 % duty cycle"},
+    "ChirpStack": {"downlinks_24h": None, "interval_changes_24h": None, "interval_min_s": 2,
+                   "airtime_budget_s": 1728, "budget_name": "1 % duty cycle i to bånd"},
 }
 # DallasTemperature: -127 = sensoren svarer ikke, 85 = målingen blev ikke færdig (værdi efter opstart)
 SENSOR_ERRORS = {-127.0: "sensoren svarer ikke (-127 °C): tjek DQ på D2, 4,7 kΩ pull-up til 5V, VDD og GND",
@@ -209,7 +213,7 @@ def next_alarm_state(current, temperature, on_at, off_below):
 
 
 def airtime_per_day(interval_s):
-    return 86400 / interval_s * AIRTIME_S
+    return 86400 / (interval_s + CYCLE_EXTRA_S) * AIRTIME_S
 
 
 class Store:
@@ -398,6 +402,8 @@ class Backend:
         self.publish(downlink_message(self.store.pending(self.device_id)))
 
     def _quota_left(self, now):
+        if self.limits["downlinks_24h"] is None:
+            return float("inf")
         return self.limits["downlinks_24h"] - self.store.downlinks_last_24h(self.device_id, now)
 
     def on_uplink(self, m, now=None):
@@ -445,7 +451,8 @@ class Backend:
         if not isinstance(seconds, int) or isinstance(seconds, bool) or not min_s <= seconds <= INTERVAL_MAX_S:
             return 400, f"Intervallet skal være et helt antal sekunder fra {min_s} til {INTERVAL_MAX_S}"
         with self.store.lock:
-            if self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT) >= lim["interval_changes_24h"]:
+            if (lim["interval_changes_24h"] is not None and
+                    self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT) >= lim["interval_changes_24h"]):
                 return 429, (f"Højst {lim['interval_changes_24h']} intervalskift pr. døgn, "
                              "så der altid er downlinks tilbage til alarmer")
             if self._quota_left(now) <= 0:
@@ -514,7 +521,7 @@ class Backend:
                              "min_s": self.limits["interval_min_s"], "max_s": INTERVAL_MAX_S,
                              "airtime_per_day_s": round(airtime_per_day(interval), 1),
                              "budget_s": self.limits["airtime_budget_s"], "budget_name": self.limits["budget_name"],
-                             "airtime_s": AIRTIME_S},
+                             "airtime_s": AIRTIME_S, "cycle_extra_s": CYCLE_EXTRA_S},
                 "downlinks": {"used_24h": self.store.downlinks_last_24h(self.device_id, now),
                               "limit": self.limits["downlinks_24h"],
                               "interval_used_24h": self.store.downlinks_last_24h(self.device_id, now, INTERVAL_PORT),

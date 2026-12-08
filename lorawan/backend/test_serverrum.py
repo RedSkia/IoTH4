@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from datetime import timedelta
 
-from serverrum import (Backend, ChirpStackDownlinks, parse_chirpstack_uplink, Store, alarm_payload, downlink_message, host_allowed, interval_payload,
+from serverrum import (Backend, ChirpStackDownlinks, airtime_per_day, parse_chirpstack_uplink, Store, alarm_payload, downlink_message, host_allowed, interval_payload,
                        next_alarm_state, parse_time, parse_uplink, start_web, utcnow)
 
 DEV = "gruppe-hjaltemarcus-uno"
@@ -334,11 +334,15 @@ class ChirpStackTest(unittest.TestCase):
 
     def test_limits_follow_network(self):
         b = Backend(Store(":memory:"), DEV, network="ChirpStack")
-        self.assertEqual(b.request_interval(10)[0], 202)          # TTN ville afvise under 60 s
-        self.assertEqual(b.request_interval(9)[0], 400)
+        self.assertEqual(b.request_interval(2)[0], 202)           # TTN ville afvise under 60 s
+        self.assertEqual(b.request_interval(1)[0], 400)
+        for _ in range(30):                                        # ingen døgngrænse med ChirpStack
+            self.assertEqual(b.request_interval(5)[0], 202)
         st = b.status()
-        self.assertEqual((st["interval"]["min_s"], st["interval"]["budget_s"]), (10, 864))
-        self.assertEqual(st["downlinks"]["limit"], 50)
+        self.assertEqual((st["interval"]["min_s"], st["interval"]["budget_s"]), (2, 1728))
+        self.assertIsNone(st["downlinks"]["limit"])
+        self.assertLess(airtime_per_day(2), 1728)                  # 2 s er lovligt
+        self.assertGreater(airtime_per_day(1), 1728)               # 1 s er ikke
         self.assertEqual(Backend(Store(":memory:"), DEV).request_interval(10)[0], 400)
 
     def test_backend_marks_sent_on_txack(self):
