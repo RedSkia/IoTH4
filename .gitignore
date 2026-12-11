@@ -3,3 +3,55 @@ include/secrets.h
 .vscode
 sim
 sim.exe
+
+# ===== OS =====
+.DS_Store
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# ===== Editors / IDE =====
+.vs/
+.idea/
+*.swp
+*~
+
+# ===== Temp, logs =====
+*.log
+*.tmp
+
+# ===== Office lock/temp files =====
+~$*
+~WRL*.tmp
+
+# ===== Claude Code local state =====
+.claude/worktrees/
+.claude/settings.local.json
+
+# ===== Secrets / keys =====
+# Every project keeps its real values in include/secrets.h (the *_example file is the template).
+**/include/secrets.h
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+
+# ===== PlatformIO =====
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# ===== Node =====
+node_modules/
+npm-debug.log*
